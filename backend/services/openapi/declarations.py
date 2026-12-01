@@ -77,6 +77,17 @@ def _validate_batch_size(items: list) -> None:
         raise HTTPException(422, f"单次申报最多 {MAX_DECLARATION_ITEMS} 人，请分批提交")
 
 
+def _masked_id(value: str) -> str:
+    """story-p3b：申报快照写入口的唯一脱敏闸门。
+
+    延迟 import 与 serialize_declaration_item 同因（见文件头：直接 import
+    serializers 会循环）。口径与对外输出完全一致，所以「存脱敏」与
+    「存全号再输出时脱敏」对调用方无差别——差别只在拖库的人拿到什么。
+    """
+    from .serializers import mask_id_number_openapi
+    return mask_id_number_openapi(value)
+
+
 def _reject_reason_for_enrollment(session: Session, enterprise_id: int,
                                   name: str, id_number: str,
                                   id_type: str) -> Optional[str]:
@@ -163,7 +174,7 @@ def accept_enrollment_declaration(session: Session, principal,
             declaration_id=declaration.id,
             enterprise_id=principal.enterprise_id,
             external_person_id=(item.get("external_person_id") or "").strip(),
-            name=name, id_number=id_number)
+            name=name, id_number_masked=_masked_id(id_number))
         session.add(row)
         # 批内去重（AC4d）：同（证件号, 证件类型, 期望生效日期）只受理第一条。
         dedupe_key = (id_number, id_type, item.get("expected_effective_at") or "")
@@ -249,7 +260,7 @@ def accept_termination_declaration(session: Session, principal,
             declaration_id=declaration.id,
             enterprise_id=principal.enterprise_id,
             external_person_id=(item.get("external_person_id") or "").strip(),
-            id_number=id_number)
+            id_number_masked=_masked_id(id_number))
         session.add(row)
         person = _find_termination_target(session, principal.enterprise_id,
                                           item.get("person_id"), id_number,
@@ -265,8 +276,8 @@ def accept_termination_declaration(session: Session, principal,
         if person is not None:
             row.person_id = person.id
             row.name = person.name
-            if not row.id_number:
-                row.id_number = person.decrypted_id_number()
+            if not row.id_number_masked:
+                row.id_number_masked = _masked_id(person.decrypted_id_number())
         if reason:
             row.status = "rejected"
             row.reason = reason
@@ -465,13 +476,15 @@ def serialize_declaration(declaration: OpenApiDeclaration) -> dict:
 
 
 def serialize_declaration_item(item: OpenApiDeclarationItem) -> dict:
-    from .serializers import mask_id_number_openapi  # 延迟 import（见顶部说明）
     return {
         "external_person_id": item.external_person_id,
         "person_id": item.person_id,
         "name": item.name,
         # 明细固定脱敏口径（对外明文只存在于 insured:read_sensitive 的拉取面）。
-        "id_number": mask_id_number_openapi(item.id_number),
+        # story-p3b：列里存的就已经是脱敏值，这里直出；不再二次脱敏——
+        # mask 对同长度输入幂等，二次调用无害，但会掩盖「列里混进了全号」
+        # 这种回归，让静态/单测扫描抓不到。直出等于把不变量交给写入口守。
+        "id_number": item.id_number_masked,
         "status": item.status,
         "reason": item.reason or None,
         "finished_at": item.finished_at.isoformat() if item.finished_at else None,

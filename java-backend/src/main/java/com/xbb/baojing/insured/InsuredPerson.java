@@ -1,6 +1,9 @@
 package com.xbb.baojing.insured;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.xbb.baojing.plan.PricingSnapshot;
 
 import java.time.LocalDateTime;
@@ -10,7 +13,10 @@ public class InsuredPerson {
     private Integer enterpriseId;
     private String name;
     private String phone = "";
-    private String idNumber = "";
+    // story-p3b：明文列已从 insured_people DROP，这里只持有两个派生列。
+    // 读写都走下面的 setIdNumber / plainIdNumber，别直接碰这两个字段。
+    private String idNumberHash = "";
+    private String idNumberCipher = "";
     private String occupation = "";
     private String occupationClass = "3类";
     private Integer positionId;
@@ -50,8 +56,56 @@ public class InsuredPerson {
     public void setName(String v) { this.name = v; }
     public String getPhone() { return phone; }
     public void setPhone(String v) { this.phone = v; }
-    public String getIdNumber() { return idNumber; }
-    public void setIdNumber(String v) { this.idNumber = v; }
+    @JsonIgnore
+    public String getIdNumberHash() { return idNumberHash; }
+    public void setIdNumberHash(String v) { this.idNumberHash = v == null ? "" : v; }
+
+    @JsonIgnore
+    public String getIdNumberCipher() { return idNumberCipher; }
+    public void setIdNumberCipher(String v) { this.idNumberCipher = v == null ? "" : v; }
+
+    /**
+     * 写入证件号：同时算 hash（查重用）与 cipher（展示用），对应 Python
+     * _IdNumberAccessor.__set__（backend/models/insured.py）。空号把两列一起
+     * 清空——否则「清掉证件号」会留下一个仍能被查重命中的孤儿 hash。
+     */
+    public void setIdNumber(String raw) {
+        String value = IdNumberCrypto.normalise(raw);
+        if (value.isEmpty()) {
+            this.idNumberHash = "";
+            this.idNumberCipher = "";
+            return;
+        }
+        this.idNumberHash = IdNumberCrypto.idHash(value);
+        this.idNumberCipher = IdNumberCrypto.encrypt(value);
+    }
+
+    /**
+     * 解出全号，对应 Python InsuredPerson.decrypted_id_number()。
+     *
+     * <p>**刻意不叫 getIdNumber**：那个名字会被 Jackson 当成属性，把全号直接
+     * 写进每一个 JSON 响应——security-audit M1 修的正是这个面（默认脱敏，
+     * 全号只走受控导出）。要全号的调用方必须显式写出这个方法名，于是在
+     * code review 里看得见。
+     *
+     * <p>密钥错配/密文损坏时返回空串而不抛：这是展示路径，一行坏数据不该
+     * 让整张列表 500。与 Python 侧同语义（那边同时 logger.error）。
+     */
+    @JsonIgnore
+    public String plainIdNumber() {
+        if (idNumberCipher == null || idNumberCipher.isBlank()) return "";
+        try {
+            return IdNumberCrypto.decrypt(idNumberCipher);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    /** 默认对外形态：脱敏号（前 6 后 4）。全号请显式调 plainIdNumber()。 */
+    @JsonProperty("idNumber")
+    public String getIdNumberMasked() {
+        return IdNumberCrypto.mask(plainIdNumber());
+    }
     public String getOccupation() { return occupation; }
     public void setOccupation(String v) { this.occupation = v; }
     public String getOccupationClass() { return occupationClass; }

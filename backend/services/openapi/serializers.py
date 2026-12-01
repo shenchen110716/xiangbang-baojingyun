@@ -19,6 +19,7 @@ from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from ...core.business_time import as_business_time
+from ...core.id_number import mask_id_number_openapi as _core_mask_openapi
 from ...models import (
     Enterprise, InsuredPerson, Invoice, LedgerEntry, ParticipationOperation,
     Policy, PolicyMember, WorkPosition,
@@ -38,13 +39,12 @@ INSURED_STATUS_SEMANTICS = {
 
 
 def mask_id_number_openapi(value: str) -> str:
-    """AC4 对外脱敏口径：前 3 位 + * 填充 + 后 4 位。短于 8 位全打码。"""
-    raw = (value or "").strip().upper()
-    if not raw:
-        return ""
-    if len(raw) < 8:
-        return "*" * len(raw)
-    return f'{raw[:3]}{"*" * (len(raw) - 7)}{raw[-4:]}'
+    """AC4 对外脱敏口径：前 3 位 + * 填充 + 后 4 位。短于 8 位全打码。
+
+    story-p3b：实现已上移到 core.id_number（启动桥也要用同一口径），
+    这里保留同名委托，既有 import 路径与行为不变。
+    """
+    return _core_mask_openapi(value)
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
@@ -146,8 +146,9 @@ def serialize_insured_person(person: InsuredPerson, *, sensitive: bool) -> dict:
         "id": person.id,
         "name": person.name,
         "phone": person.phone,
-        # story-p3-compliance AC6：明文来自密文列解密（密文空回退明文列），
-        # 行为与 P1 AC4 完全一致：sensitive scope 得完整号，否则脱敏。
+        # story-p3-compliance AC6：明文来自密文列解密；story-p3b 之后明文列
+        # 已 DROP，解不出就是空串（无回退）。行为与 P1 AC4 一致：sensitive
+        # scope 得完整号，否则脱敏。
         "id_number": (person.decrypted_id_number() if sensitive
                       else mask_id_number_openapi(person.decrypted_id_number())),
         "status": person.status,

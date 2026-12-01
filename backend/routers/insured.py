@@ -75,7 +75,7 @@ def _coverage_dates(session: Session, person_id: int) -> tuple[datetime | None, 
 
 def _person_payload(session: Session, item: InsuredPerson, user: User) -> dict:
     payload = serialize(item)
-    # 双写期展示读：密文列优先、空则回退明文（story-p3-compliance AC3）。
+    # 展示读：明文只能从密文列解出（story-p3b 已 DROP 明文列，无回退）。
     # security-audit M1：列表/详情默认脱敏——只有平台管理员（admin）在界面上看全号；
     # 企业端看到的是脱敏号，要全号必须走 /insured/export?plaintext（admin + 审计）的
     # 受控路径，否则普通企业账号即可批量取全号，把 export 的受控拖库管控架空。

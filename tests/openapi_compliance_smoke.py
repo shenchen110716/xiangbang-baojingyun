@@ -5,12 +5,14 @@ run()；HTTP 面复用 openapi_foundation_smoke 的进程内 ASGI 驱动器与 v
 签名助手，管理端点按惯例直接调 router/service 函数。
 
 覆盖：
-- AC1 迁移在隔离 SQLite 上加列 + 回填走通（回填行数 = 明文非空行数），
-  回填幂等可重跑（第二次 0 行）；真实 PostgreSQL 验证由编排方做。
+- AC1 + story-p3b 迁移在隔离 SQLite 上一路跑到 head：加列 + 回填，然后
+  **DROP 明文列**、申报快照列改名并就地脱敏；回填幂等可重跑（第二次
+  0 行，在存量形态的库上单独验）；真实 PostgreSQL 验证由编排方做。
 - AC2 各写入路径（管理端新增/改证件号/批量、开放平台申报落库）明文 +
   hash + cipher 同事务三处一致（ORM 事件双写层）。
-- AC3 读路径：hash 查重/查询、cipher 解密展示；密文空回退明文列（AC10
-  回滚通道）；backend 源码静态扫描不再出现明文等值查询。
+- AC3 读路径：hash 查重/查询、cipher 解密展示；story-p3b 之后密文空
+  **不再回退明文**（明文列已删，只返回空串且不抛异常）；backend 源码
+  静态扫描不再出现明文等值查询。
 - AC4/AC5 导出默认脱敏；明文导出仅 admin + 显式参数 + 每次落一条审计。
 - AC6 insured:read_sensitive 的明文来自密文列解密（清空明文列仍可读）。
 - AC7 轮换：新旧 secret 7 天双活，超期旧 secret 40100，审计落账。
@@ -95,9 +97,18 @@ def _ping(app, key_id: str, secret: str):
 # ---------------------------------------------------------------- AC1 迁移
 
 def test_migration_on_isolated_sqlite(folder):
-    """AC1 本地部分：stamp P2 head 后 upgrade head，加列 + 索引 + 回填；
-    回填行数 = 明文非空行数；重跑迁移外的回填函数仍幂等（见下个用例）。"""
-    from backend.core.id_number import id_decrypt, id_hash
+    """AC1 + story-p3b：stamp P2 head 后 upgrade head，一路跑到 p3b。
+
+    p3b 之后的终态断言（与 P3 时期相反，注意别手滑改回去）：
+    - insured_people.id_number 明文列**必须消失**；
+    - 存量明文必须已经搬进 cipher 且能解回原值——这是「删列前先回填」
+      真的生效的证据（迁移里还有一道 orphan 校验兜底）；
+    - openapi_declaration_items.id_number 改名 id_number_masked，存量
+      全号就地脱敏成前 3 后 4。
+    """
+    from backend.core.id_number import (
+        id_decrypt, id_hash, mask_id_number_openapi,
+    )
 
     mig_db = Path(folder) / "mig.db"
     with sqlite3.connect(mig_db) as conn:
@@ -112,6 +123,17 @@ def test_migration_on_isolated_sqlite(folder):
                      "VALUES (1, '乙', ?)", (RAW_SECOND,))
         conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number) "
                      "VALUES (1, '丙·无证件号', '')")
+        # p3b 还要脱敏 + 改名申报快照列。这张桩表故意存一个全号——它正是
+        # p3b 要擦掉的东西，少了这张表这半条迁移等于没被测到。
+        conn.execute(
+            "CREATE TABLE openapi_declaration_items ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "name VARCHAR(80),"
+            "id_number VARCHAR(40) NOT NULL DEFAULT '')")
+        conn.execute("INSERT INTO openapi_declaration_items (name, id_number) "
+                     "VALUES ('申报存量', ?)", (RAW_DECL,))
+        conn.execute("INSERT INTO openapi_declaration_items (name, id_number) "
+                     "VALUES ('申报空号', '')")
 
     env = {**os.environ, "DATABASE_URL": f"sqlite:///{mig_db}"}
     for args in (["stamp", P2_HEAD], ["upgrade", "head"]):
@@ -127,33 +149,58 @@ def test_migration_on_isolated_sqlite(folder):
     with sqlite3.connect(mig_db) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(insured_people)")}
         assert {"id_number_hash", "id_number_cipher"} <= cols, cols
+        assert "id_number" not in cols, \
+            f"story-p3b：明文列必须已被 DROP，实际还在：{sorted(cols)}"
         indexes = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index'")}
         assert "ix_insured_people_id_number_hash" in indexes, indexes
         rows = list(conn.execute(
-            "SELECT id_number, id_number_hash, id_number_cipher "
+            "SELECT name, id_number_hash, id_number_cipher "
             "FROM insured_people ORDER BY id"))
-    backfilled = [r for r in rows if r[1]]
-    plaintext_rows = [r for r in rows if r[0]]
-    assert len(backfilled) == len(plaintext_rows) == 2, rows
-    for plain, digest, cipher in plaintext_rows:
-        assert digest == id_hash(plain), (plain, digest)
-        assert id_decrypt(cipher) == plain.upper(), plain
-    empty = [r for r in rows if not r[0]][0]
-    assert not empty[1] and not empty[2], "无证件号行不得被回填"
-    print("  AC1 迁移加列 + 回填（回填行数 = 明文非空行数）ok")
+        assert len(rows) == 3, rows
+        expected = {"甲": RAW_MAIN, "乙": RAW_SECOND}
+        backfilled = 0
+        for name, digest, cipher in rows:
+            raw = expected.get(name)
+            if raw is None:                       # 丙·无证件号
+                assert not digest and not cipher, "无证件号行不得被回填"
+                continue
+            assert digest == id_hash(raw), (name, digest)
+            assert id_decrypt(cipher) == raw.upper(), name
+            backfilled += 1
+        assert backfilled == 2, rows
+
+        decl_cols = {r[1] for r in conn.execute(
+            "PRAGMA table_info(openapi_declaration_items)")}
+        assert "id_number_masked" in decl_cols and "id_number" not in decl_cols, \
+            f"story-p3b：申报快照列必须改名为 id_number_masked，实际 {sorted(decl_cols)}"
+        decl = dict(conn.execute(
+            "SELECT name, id_number_masked FROM openapi_declaration_items"))
+        assert decl["申报存量"] == mask_id_number_openapi(RAW_DECL), decl
+        assert RAW_DECL not in decl["申报存量"], "申报快照不得残留全号"
+        assert decl["申报空号"] == "", decl
+    print("  AC1/p3b 迁移：回填 → DROP 明文列 + 申报快照脱敏改名 ok")
 
 
 # ------------------------------------------------------- AC2 写路径双写
 
 def _assert_triple(session, person, raw):
+    """写路径落库核对。story-p3b 后只剩两个落库列（hash + cipher）。
+
+    名字留作 _assert_triple 是因为对外行为仍是「三处一致」，但第三处
+    （明文）已经不在数据库里了：person.id_number 现在走描述符 →
+    decrypted_id_number()，断言的语义从「明文列保留」变成「密文解得回
+    明文」。顺手钉住明文列确实不存在——否则这条断言会被双写悄悄满足。
+    """
     from backend.core.id_number import id_decrypt, id_hash
     session.refresh(person)
-    assert person.id_number == raw, "明文列必须保留（AC10 回滚通道）"
+    assert "id_number" not in person.__table__.columns, \
+        "story-p3b：insured_people 不得再有明文 id_number 列"
     assert person.id_number_hash == id_hash(raw), \
         f"hash 不一致：{person.id_number_hash}"
     assert person.id_number_cipher and id_decrypt(person.id_number_cipher) == raw, \
         "cipher 必须可解密回明文"
+    assert person.id_number == raw, "描述符读出的明文必须等于原值（由密文解出）"
 
 
 def test_dual_write_paths(session, admin, ids):
@@ -227,42 +274,103 @@ def test_openapi_declaration_dual_write(app, session, ids):
     assert item["status"] == "rejected" and "已在保" in item["reason"], item
     assert RAW_DECL not in json.dumps(detail, ensure_ascii=False), \
         "申报明细不得出现明文证件号"
-    print("  AC2/AC3 开放平台申报落库双写 + hash 查重 ok")
+
+    # story-p3b：申报快照列本身也不得存全号——它的唯一消费者本来就脱敏
+    # 输出，存全号从第一天起就是纯负担。写入闸门见 services/openapi/
+    # declarations.py 的 _masked_id()。
+    from backend.models import OpenApiDeclarationItem
+    snapshots = [row.id_number_masked for row in
+                 session.scalars(select(OpenApiDeclarationItem))]
+    assert snapshots, "申报快照必须有行，否则下面的断言是空转"
+    for snap in snapshots:
+        assert snap not in ALL_RAW, f"申报快照列残留全号：{snap}"
+        if snap:
+            assert "*" in snap, f"申报快照列必须是脱敏态：{snap}"
+    print("  AC2/AC3 开放平台申报落库双写 + hash 查重 + 快照脱敏 ok")
 
 
-# ------------------------------------------- AC1/AC3/AC10 回退读与回填幂等
+# ------------------------------------ story-p3b：无回退读 + 回填幂等
 
-def test_fallback_read_and_backfill_idempotent(session):
-    """密文空 → 回退读明文列（AC10 回滚通道）；回填幂等可重跑。"""
-    from backend.core.id_number import id_decrypt, id_hash
-    from backend.core.migrations import backfill_insured_id_numbers
+def test_no_plaintext_fallback_on_empty_cipher(session):
+    """story-p3b：密文空就是读不出来——明文回退通道随明文列一起删除了。
+
+    P3 时期这里断言的是「密文空 → 回退读明文列」（AC10 观察期回滚通道）。
+    p3b 把那条通道关掉了，所以这条用例的期望整个翻转：密文空/密文坏都
+    只能返回空串，而且**不许抛异常**——批量导出路径上一行坏数据不能把
+    整个请求打挂（解密失败另有 logger.error 告警，见 models/insured.py）。
+    """
     from backend.models import InsuredPerson
     from sqlalchemy import select
 
     session.connection().exec_driver_sql(
-        "INSERT INTO insured_people (enterprise_id, name, phone, id_number, "
+        "INSERT INTO insured_people (enterprise_id, name, phone, "
         "id_number_hash, id_number_cipher, occupation, occupation_class, "
         "status, insurer_flag_reason, created_at) "
-        "VALUES (1, '存量明文', '', ?, '', '', '', '3类', 'draft', '', "
-        "CURRENT_TIMESTAMP)", (RAW_LEGACY,))
+        "VALUES (1, '密文缺失', '', '', '', '', '3类', 'draft', '', "
+        "CURRENT_TIMESTAMP)")
     session.commit()
-    legacy = session.scalar(select(InsuredPerson).where(
-        InsuredPerson.name == "存量明文"))
-    assert legacy.id_number_cipher in ("", None)
-    assert legacy.decrypted_id_number() == RAW_LEGACY, "密文空必须回退明文列"
+    orphan = session.scalar(select(InsuredPerson).where(
+        InsuredPerson.name == "密文缺失"))
+    assert orphan.id_number_cipher in ("", None)
+    assert orphan.decrypted_id_number() == "", "密文空必须返回空串（已无明文回退）"
+    assert orphan.id_number == "", "描述符读也不得凭空变出明文"
 
-    first = backfill_insured_id_numbers(session.connection())
+    # 密文损坏（错钥/截断/手工改库）同样降级为空串，不得异常中断导出。
+    session.connection().exec_driver_sql(
+        "UPDATE insured_people SET id_number_cipher='not-a-valid-token' "
+        "WHERE id=?", (orphan.id,))
     session.commit()
-    assert first >= 1, f"回填必须处理存量行，got {first}"
     session.expire_all()
-    assert legacy.id_number_hash == id_hash(RAW_LEGACY)
-    assert id_decrypt(legacy.id_number_cipher) == RAW_LEGACY
-    assert legacy.id_number == RAW_LEGACY, "回填不得清掉明文列（AC10）"
+    assert orphan.decrypted_id_number() == "", "坏密文必须降级为空串而不是异常"
+    print("  p3b 密文空/坏密文 → 空串，无明文回退 ok")
 
-    second = backfill_insured_id_numbers(session.connection())
-    session.commit()
-    assert second == 0, f"回填必须幂等（重跑 0 行），got {second}"
-    print("  AC1/AC10 密文空回退明文 + 回填幂等重跑 ok")
+
+def test_backfill_idempotent_on_legacy_schema(folder):
+    """AC1 回填幂等——在**存量形态**（仍有明文列）的库上验证。
+
+    p3b 之后主库已经没有明文列了，回填只在两处跑：Alembic 迁移删列之前，
+    以及启动桥升级旧本地 SQLite 时。所以这条用例自建一个 p3 形态的库：
+    第一次必须回填出行数，重跑必须 0 行——不幂等的话迁移重试会投毒
+    （幂等判据只看列非空，换对密钥重跑为 0 行，不可自愈）。
+    """
+    from backend.core.id_number import id_decrypt, id_hash
+    from backend.core.migrations import backfill_insured_id_numbers
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(f"sqlite:///{Path(folder) / 'legacy-backfill.db'}")
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "CREATE TABLE insured_people ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(80),"
+                "id_number VARCHAR(40) DEFAULT '',"
+                "id_number_hash VARCHAR(64) DEFAULT '',"
+                "id_number_cipher TEXT DEFAULT '')")
+            conn.exec_driver_sql(
+                "INSERT INTO insured_people (name, id_number) "
+                "VALUES ('存量明文', ?)", (RAW_LEGACY,))
+            conn.exec_driver_sql(
+                "INSERT INTO insured_people (name, id_number) VALUES ('无号', '')")
+
+        with engine.begin() as conn:
+            first = backfill_insured_id_numbers(conn)
+            assert first == 1, f"回填必须处理存量行，got {first}"
+            digest, cipher = conn.execute(text(
+                "SELECT id_number_hash, id_number_cipher FROM insured_people "
+                "WHERE name='存量明文'")).one()
+            assert digest == id_hash(RAW_LEGACY), digest
+            assert id_decrypt(cipher) == RAW_LEGACY.upper()
+            empty = conn.execute(text(
+                "SELECT id_number_hash, id_number_cipher FROM insured_people "
+                "WHERE name='无号'")).one()
+            assert not empty[0] and not empty[1], "无证件号行不得被回填"
+
+        with engine.begin() as conn:
+            second = backfill_insured_id_numbers(conn)
+            assert second == 0, f"回填必须幂等（重跑 0 行），got {second}"
+    finally:
+        engine.dispose()
+    print("  AC1 回填幂等（存量明文列形态）ok")
 
 
 def test_hash_lookup_paths(session):
@@ -281,10 +389,37 @@ def test_hash_lookup_paths(session):
     print("  AC3 hash 查重路径 ok")
 
 
+def _code_only(path: Path) -> str:
+    r"""去掉注释与字符串字面量后的源码文本（token 串联，不含空白）。
+
+    story-p3b 起必须这么扫：models/insured.py 的描述符本身要在 docstring
+    和报错提示里**写出** `InsuredPerson.id_number ==` 这个写法（告诉后人
+    它为什么会抛 TypeError、该换成什么），纯正则扫原文会把这段解释当成
+    违例。于其把整个文件加白名单（白名单会连带放过文件里真正的违例），
+    不如把注释和字符串剥掉再扫，扫的就只剩真代码。
+
+    token 之间不插空格：这样 `a . b ==` 会还原成 `a.b==`，下面的
+    `\s*` 正则照旧匹配；剥不动（语法错）的文件退回原文，宁可误报。
+    """
+    import io
+    import tokenize
+    text = path.read_text(encoding="utf-8")
+    try:
+        pieces = [
+            tok.string for tok in
+            tokenize.generate_tokens(io.StringIO(text).readline)
+            if tok.type not in (tokenize.STRING, tokenize.COMMENT)
+        ]
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return text
+    return "".join(pieces)
+
+
 def test_no_plaintext_equality_queries():
     """AC3 静态扫描：backend 源码不再有明文列等值查询 / LIKE 检索。
 
     review-p3 m5：正则面放宽，连带抓 in_/startswith/反向比较。
+    story-p3b：扫描对象改为剥掉注释/字符串后的源码（见 _code_only）。
     """
     patterns = [
         (r"InsuredPerson\.id_number\s*==", "InsuredPerson.id_number =="),
@@ -296,13 +431,95 @@ def test_no_plaintext_equality_queries():
         (r"InsuredPerson\.id_number\.contains", "InsuredPerson.id_number.contains"),
     ]
     offenders = []
+    scanned = 0
     for path in (ROOT / "backend").rglob("*.py"):
-        text = path.read_text(encoding="utf-8")
+        code = _code_only(path)
+        scanned += 1
         for pattern, label in patterns:
-            if re.search(pattern, text):
+            if re.search(pattern, code):
                 offenders.append(f"{path}: {label}")
+    assert scanned > 50, f"扫描面可疑地小（{scanned} 个文件），正则等于空转"
     assert not offenders, offenders
-    print("  AC3 静态扫描（无明文等值/子串/集合查询）ok")
+
+    # 自检：剥离逻辑不能把真代码一起剥掉，否则这条扫描会永远绿。
+    probe = "x = InsuredPerson.id_number == 1  # InsuredPerson.id_number.like"
+    tmp = Path(tempfile.mkdtemp(prefix="p3b-scan-")) / "probe.py"
+    tmp.write_text(probe, encoding="utf-8")
+    stripped = _code_only(tmp)
+    assert re.search(patterns[0][0], stripped), stripped
+    assert not re.search(patterns[2][0], stripped), "注释应被剥掉"
+    print("  AC3 静态扫描（无明文等值/子串/集合查询，已剥注释/字符串）ok")
+
+
+# ------------------------------------------- story-p3b：明文列下线回归锚点
+
+def test_p3b_plaintext_column_gone_and_guarded(session, ids):
+    """story-p3b：明文列既不在库里、也不在 ORM 里，老查询写法必须**炸**。
+
+    为什么单独立一条：删列之后，`InsuredPerson.id_number == x` 这种过去
+    完全合法的写法如果只退化成一次普通属性比较，它会**静默**求值成
+    False——SQL 不报错，只是查不到任何人。那意味着证件号查重失效（重复
+    参保）、姓名一致性校验被绕过，而且全程没有一条错误日志。静默失效比
+    报错危险得多，所以描述符上每一种查询式操作都必须显式 TypeError。
+
+    同时钉住写入面：`InsuredPerson(id_number=...)` 这种构造器关键字（既有
+    5 条写路径里有两处是 `InsuredPerson(**payload)` 整体展开）必须照旧
+    可用，并且当场算出 hash + cipher——否则就成了「证件号没存上」的静默
+    数据丢失。
+    """
+    from backend.core.id_number import id_decrypt, id_hash
+    from backend.models import InsuredPerson
+    from sqlalchemy import select
+
+    # 1) ORM 层与数据库层都没有明文列。
+    orm_cols = set(InsuredPerson.__table__.columns.keys())
+    assert "id_number" not in orm_cols, orm_cols
+    assert {"id_number_hash", "id_number_cipher"} <= orm_cols, orm_cols
+    db_cols = {r[1] for r in session.connection().exec_driver_sql(
+        "PRAGMA table_info(insured_people)")}
+    assert "id_number" not in db_cols, f"库里仍有明文列：{sorted(db_cols)}"
+
+    # 2) INSERT/UPDATE 语句里不可能出现明文列（拖 SQL 日志也拿不到全号）。
+    insert_sql = str(InsuredPerson.__table__.insert())
+    assert '"id_number"' not in insert_sql and " id_number," not in insert_sql, \
+        insert_sql
+
+    # 3) 老查询写法一律显式报错，而不是静默 False。
+    for label, call in (
+        ("==", lambda: InsuredPerson.id_number == RAW_MAIN),
+        ("!=", lambda: InsuredPerson.id_number != RAW_MAIN),
+        ("like", lambda: InsuredPerson.id_number.like(f"%{RAW_MAIN}%")),
+        ("ilike", lambda: InsuredPerson.id_number.ilike(f"%{RAW_MAIN}%")),
+        ("in_", lambda: InsuredPerson.id_number.in_([RAW_MAIN])),
+        ("startswith", lambda: InsuredPerson.id_number.startswith(RAW_MAIN[:6])),
+        ("contains", lambda: InsuredPerson.id_number.contains(RAW_MAIN[6:])),
+    ):
+        try:
+            call()
+        except TypeError as exc:
+            assert "id_number_hash" in str(exc), (label, str(exc))
+        else:
+            raise AssertionError(
+                f"InsuredPerson.id_number {label} 必须 TypeError，"
+                "否则查询会静默失效（查不到人却不报错）")
+
+    # 4) 写入面：构造器关键字 + setattr 两种写法都要算出派生列。
+    probe = InsuredPerson(enterprise_id=ids["ent_a"], name="p3b 构造器",
+                          phone="", id_number=RAW_SECOND)
+    assert probe.id_number_hash == id_hash(RAW_SECOND)
+    assert id_decrypt(probe.id_number_cipher) == RAW_SECOND
+    assert probe.id_number == RAW_SECOND
+    setattr(probe, "id_number", RAW_BULK)
+    assert probe.id_number_hash == id_hash(RAW_BULK)
+    assert id_decrypt(probe.id_number_cipher) == RAW_BULK
+    probe.id_number = ""        # 清空要连带清掉两个派生列
+    assert probe.id_number_hash == "" and probe.id_number_cipher == ""
+
+    # 5) 替代写法（hash 等值）必须真的能查到人。
+    main = session.scalar(select(InsuredPerson).where(
+        InsuredPerson.id_number_hash == id_hash(RAW_MAIN)))
+    assert main is not None and main.id == ids["person_main"], main
+    print("  p3b 明文列下线 + 老查询写法显式报错 + 写入面不变 ok")
 
 
 def test_backfill_refuses_dev_key_on_non_sqlite():
@@ -441,14 +658,17 @@ def test_enrollment_and_policy_export_masked(session, admin, enterprise_user, id
 # ------------------------------------------------ AC6 sensitive 走密文解密
 
 def test_sensitive_read_from_cipher(app, session, ids):
-    from backend.core.id_number import mask_id_number
+    """AC6 + story-p3b：sensitive 读的明文**只能**来自密文解密。
+
+    P3 时期这条用例靠「清空明文列后还能读到全号」来证明。p3b 之后明文列
+    整个不存在了，证明方式改成结构性的：先钉住表里没有明文列（库里没有
+    第二个号源），再断言 sensitive 读仍得全号、普通读得脱敏。
+    """
     from backend.models import InsuredPerson
 
+    assert "id_number" not in InsuredPerson.__table__.columns, \
+        "story-p3b：明文列必须已删除，否则本用例证明不了明文来自密文"
     person = session.get(InsuredPerson, ids["person_main"])
-    # 清空明文列：若 sensitive 读仍返回完整证件号，证明走的是密文列。
-    session.connection().exec_driver_sql(
-        "UPDATE insured_people SET id_number='' WHERE id=?", (person.id,))
-    session.commit()
     session.expire_all()
 
     key = ids["key_sens"]
@@ -467,15 +687,9 @@ def test_sensitive_read_from_cipher(app, session, ids):
     masked = payload["data"]["id_number"]
     assert masked == f"{RAW_MAIN[:3]}{'*' * 11}{RAW_MAIN[-4:]}", masked
 
-    # 恢复明文列（双写回滚通道继续成立）。
-    session.connection().exec_driver_sql(
-        "UPDATE insured_people SET id_number=? WHERE id=?",
-        (RAW_MAIN, person.id))
-    session.commit()
-    session.expire_all()
-    # 管理端展示读也走解密 getter
+    # 管理端展示读走同一个解密 getter（唯一号源）。
     assert person.decrypted_id_number() == RAW_MAIN
-    print("  AC6 insured:read_sensitive 明文来自密文列 ok")
+    print("  AC6 insured:read_sensitive 明文来自密文列（已无明文列）ok")
 
 
 # ---------------------------------------------------------- AC7 密钥轮换
@@ -628,9 +842,11 @@ def run():
 
             test_dual_write_paths(session, admin, ids)
             test_openapi_declaration_dual_write(app, session, ids)
-            test_fallback_read_and_backfill_idempotent(session)
+            test_no_plaintext_fallback_on_empty_cipher(session)
+            test_backfill_idempotent_on_legacy_schema(folder)
             test_hash_lookup_paths(session)
             test_no_plaintext_equality_queries()
+            test_p3b_plaintext_column_gone_and_guarded(session, ids)
             test_backfill_refuses_dev_key_on_non_sqlite()
             test_export_masking_and_plaintext_audit(
                 session, admin, enterprise_user, ids)

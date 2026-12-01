@@ -1,5 +1,6 @@
 package com.xbb.baojing.enrollment;
 
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.xbb.baojing.agent.AgentCommission;
 import com.xbb.baojing.agent.AgentCommissionMapper;
 import com.xbb.baojing.common.ApiException;
@@ -106,7 +107,7 @@ public class EnrollmentController {
                 enterprise != null ? enterprise.getName() : "",
                 position != null ? position.getActualEmployer() : "",
                 position != null ? position.getName() : p.getOccupation(),
-                p.getName(), p.getIdNumber(), p.getPhone() == null ? "" : p.getPhone(), p.getOccupationClass(),
+                p.getName(), IdNumberCrypto.mask(p.plainIdNumber()), p.getPhone() == null ? "" : p.getPhone(), p.getOccupationClass(),
                 pricing != null ? String.valueOf(pricing.getInsuranceBasePrice()) : "0",
                 pricing != null ? String.valueOf(pricing.getPolicyFloorPrice()) : "0",
                 pricing != null ? String.valueOf(pricing.getProfitAmount()) : "0",

@@ -35,6 +35,7 @@ def run():
 
         from backend.app import startup
         from backend.core.db import SessionLocal
+        from backend.core.id_number import id_hash
         from backend.models import Enterprise, InsuredPerson, User, WorkPosition
         from backend.routers.insured import add_person, bulk_add_people, update_person
         from backend.schemas import BulkPersonIn, BulkPersonRow, PersonIn, PersonUpdate
@@ -111,7 +112,9 @@ def run():
             )
             assert bulk_bad["ok"] is False, "批次里有姓名不一致的行时，整批应该失败"
             assert any("张三" in e["message"] for e in bulk_bad["errors"]), f"错误信息里应该指出已登记的姓名：{bulk_bad['errors']}"
-            assert session.scalar(select(InsuredPerson.id).where(InsuredPerson.id_number == "340123199001019002")) is None, \
+            # story-p3b：明文列已删，按证件号定位人员只能走 hash 等值
+            assert session.scalar(select(InsuredPerson.id).where(
+                InsuredPerson.id_number_hash == id_hash("340123199001019002"))) is None, \
                 "整批回滚后，批次里其他本来合法的行也不应该落库"
 
     print("insured cross-enterprise uniqueness test: PASS")

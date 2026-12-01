@@ -1,5 +1,9 @@
+import logging
+
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 
 def backfill_insured_id_numbers(connection, batch_size: int = 500) -> int:
@@ -109,14 +113,42 @@ def run_sqlite_bridge_migrations(s: Session, database_url: str) -> None:
         s.connection().exec_driver_sql("UPDATE insurance_plans SET profit_amount=price*commission_rate")
     s.connection().exec_driver_sql("UPDATE agent_commissions SET mode='price', sale_price=COALESCE((SELECT price*(1-commission_rate)+profit_amount FROM insurance_plans WHERE insurance_plans.id=agent_commissions.plan_id),0)+COALESCE(markup_amount,0) WHERE mode='markup'")
     insured_columns = {row[1] for row in s.connection().exec_driver_sql("PRAGMA table_info(insured_people)")}
-    if "id_number" not in insured_columns: s.connection().exec_driver_sql("ALTER TABLE insured_people ADD COLUMN id_number VARCHAR(40) DEFAULT ''")
+    # story-p3b：明文 id_number 列已删除——这里**不再补建**它。旧本地库里
+    # 还留着该列的，下面先回填再 DROP（顺序不能反，反了明文直接丢）。
     if "position_id" not in insured_columns: s.connection().exec_driver_sql("ALTER TABLE insured_people ADD COLUMN position_id INTEGER")
-    # story-p3-compliance 双写列（Alembic 权威迁移 = openapi_p3_compliance）：
-    # hash 查重 + cipher 展示解密；回填幂等，每次启动跑一遍兜底存量行。
+    # story-p3-compliance 派生列（Alembic 权威迁移 = openapi_p3_compliance）：
+    # hash 查重 + cipher 展示解密。
     if "id_number_hash" not in insured_columns: s.connection().exec_driver_sql("ALTER TABLE insured_people ADD COLUMN id_number_hash VARCHAR(64) DEFAULT ''")
     if "id_number_cipher" not in insured_columns: s.connection().exec_driver_sql("ALTER TABLE insured_people ADD COLUMN id_number_cipher TEXT")
     s.connection().exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_insured_people_id_number_hash ON insured_people (id_number_hash)")
-    backfill_insured_id_numbers(s.connection())
+    if "id_number" in insured_columns:
+        # 先把存量明文搬进 cipher（幂等），再删列。SQLite 自 3.35 支持
+        # DROP COLUMN；更老的版本删不掉，此时宁可保留明文列也不能丢数据，
+        # 日志里喊一声让人去升级/重建本地库即可（生产走 Alembic，不受影响）。
+        backfill_insured_id_numbers(s.connection())
+        try:
+            s.connection().exec_driver_sql("ALTER TABLE insured_people DROP COLUMN id_number")
+        except Exception:
+            logger.warning(
+                "本地 SQLite 不支持 DROP COLUMN（需 >= 3.35），insured_people.id_number "
+                "明文列保留；数据已回填进 cipher，建议升级 SQLite 或删库重建以彻底清除明文。")
+    # story-p3b：申报快照列 id_number → id_number_masked，并把存量值就地脱敏。
+    # openapi 表不在本桥的建表范围内（由 create_all 建），但**旧本地库**里这一列
+    # 还叫旧名，模型一查就炸，所以这里必须补一次改名。SQLite 自 3.25 支持
+    # RENAME COLUMN。表还不存在（全新库）时 PRAGMA 返回空集，直接跳过。
+    decl_columns = {row[1] for row in s.connection().exec_driver_sql("PRAGMA table_info(openapi_declaration_items)")}
+    if "id_number" in decl_columns and "id_number_masked" not in decl_columns:
+        from .id_number import mask_id_number_openapi
+        rows = s.connection().exec_driver_sql(
+            "SELECT id, id_number FROM openapi_declaration_items "
+            "WHERE id_number IS NOT NULL AND TRIM(id_number) != '' "
+            "AND id_number NOT LIKE '%*%'").fetchall()
+        for row_id, raw in rows:
+            s.connection().exec_driver_sql(
+                "UPDATE openapi_declaration_items SET id_number = ? WHERE id = ?",
+                (mask_id_number_openapi(raw), row_id))
+        s.connection().exec_driver_sql(
+            "ALTER TABLE openapi_declaration_items RENAME COLUMN id_number TO id_number_masked")
     position_columns = {row[1] for row in s.connection().exec_driver_sql("PRAGMA table_info(work_positions)")}
     if "actual_employer_id" not in position_columns: s.connection().exec_driver_sql("ALTER TABLE work_positions ADD COLUMN actual_employer_id INTEGER")
     if "created_by" not in position_columns: s.connection().exec_driver_sql("ALTER TABLE work_positions ADD COLUMN created_by INTEGER")

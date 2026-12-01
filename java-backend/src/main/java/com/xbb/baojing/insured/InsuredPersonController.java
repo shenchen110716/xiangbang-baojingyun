@@ -1,5 +1,6 @@
 package com.xbb.baojing.insured;
 
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xbb.baojing.agent.AgentCommission;
 import com.xbb.baojing.agent.AgentCommissionMapper;
@@ -132,7 +133,7 @@ public class InsuredPersonController {
         if (enterpriseMapper.findById(data.enterpriseId()) == null) throw ApiException.notFound("企业不存在");
         if ("enterprise".equals(user.getRole()) && !user.getEnterpriseId().equals(data.enterpriseId())) throw ApiException.forbidden("无权操作该单位");
         if (!IdNumberValidator.isValid(data.idNumber())) throw ApiException.badRequest("身份证号格式不正确");
-        if (personMapper.countDuplicateIdNumber(data.enterpriseId(), data.idNumber(), -1) > 0) throw ApiException.conflict("该身份证号已在本单位参保，请勿重复添加");
+        if (personMapper.countDuplicateIdNumber(data.enterpriseId(), IdNumberCrypto.idHash(data.idNumber()), -1) > 0) throw ApiException.conflict("该身份证号已在本单位参保，请勿重复添加");
         InsuredPerson item = new InsuredPerson();
         item.setEnterpriseId(data.enterpriseId());
         item.setName(data.name());
@@ -178,9 +179,10 @@ public class InsuredPersonController {
         InsuredPerson item = personMapper.findById(id);
         if (item == null) throw ApiException.notFound("参保员工不存在");
         if ("enterprise".equals(user.getRole()) && !user.getEnterpriseId().equals(item.getEnterpriseId())) throw ApiException.forbidden("无权操作该员工");
-        if (data.idNumber() != null && !data.idNumber().equals(item.getIdNumber())) {
+        if (data.idNumber() != null
+                && !IdNumberCrypto.idHash(data.idNumber()).equals(item.getIdNumberHash())) {
             if (!IdNumberValidator.isValid(data.idNumber())) throw ApiException.badRequest("身份证号格式不正确");
-            if (personMapper.countDuplicateIdNumber(item.getEnterpriseId(), data.idNumber(), id) > 0) throw ApiException.conflict("该身份证号已在本单位参保，请勿重复添加");
+            if (personMapper.countDuplicateIdNumber(item.getEnterpriseId(), IdNumberCrypto.idHash(data.idNumber()), id) > 0) throw ApiException.conflict("该身份证号已在本单位参保，请勿重复添加");
         }
         if (data.positionId() != null) {
             WorkPosition position = positionMapper.findById(data.positionId());
@@ -312,7 +314,7 @@ public class InsuredPersonController {
             String identity = row.idNumber() == null ? "" : row.idNumber().strip();
             String name = row.name() == null ? "" : row.name().strip();
             if (name.isBlank() || identity.isBlank()) { errors.add(Map.of("row", rowNo, "message", "姓名和身份证号必填")); continue; }
-            if (seen.contains(identity) || personMapper.countByIdNumberGlobal(identity) > 0) { errors.add(Map.of("row", rowNo, "message", "身份证号重复")); continue; }
+            if (seen.contains(identity) || personMapper.countByIdNumberGlobal(IdNumberCrypto.idHash(identity)) > 0) { errors.add(Map.of("row", rowNo, "message", "身份证号重复")); continue; }
             seen.add(identity);
             InsuredPerson item = new InsuredPerson();
             item.setEnterpriseId(data.enterpriseId());
@@ -448,7 +450,8 @@ public class InsuredPersonController {
                 rowEnterpriseId = found.getId();
             }
 
-            InsuredPerson existing = personMapper.findByEnterpriseAndIdNumber(rowEnterpriseId, identity);
+            InsuredPerson existing = personMapper.findByEnterpriseAndIdNumber(
+                    rowEnterpriseId, IdNumberCrypto.idHash(identity));
             if ("enrollment".equals(kind)) {
                 if (personName.isBlank()) { errors.add(Map.of("row", rowNo, "message", "姓名必填")); continue; }
                 if (existing != null && !"stopped".equals(existing.getStatus())) { errors.add(Map.of("row", rowNo, "message", "该员工已在保或待审核")); continue; }

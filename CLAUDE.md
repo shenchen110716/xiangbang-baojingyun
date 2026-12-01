@@ -21,7 +21,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **分层**：`routers/`（HTTP 与鉴权）→ `services/`（业务逻辑）→ `models/`（SQLAlchemy）+ `schemas/`（Pydantic）。横切能力在 `backend/core/`：`config`、`db`、`security`（JWT）、`rbac`（角色/数据范围）、`business_time`（生效规则与有效天数）、`audit`、`file_tokens`（短时签名下载）、`id_number`、`seed`、`migrations`。
 - **核心业务服务**（`backend/services/`）：`participation_lock`（使用费余额门禁）、`termination_scan`（保费欠费扫描 → 待确认停保）、`policies` / `policy_members`（保障期生命周期，停保以当前有效 `PolicyMember` 保障期为权威）、`pricing`（保费与有效天数）、`commissions` / `accruals` / `ledger`（佣金与账本）、`recharge`（保司分账户充值）、`notify`（短信/邮件）。
 - **外部服务适配**：`backend/providers.py` 统一封装保司 API、短信、邮件、支付；`INTEGRATION_MODE=mock|real` 切换，**默认 `mock`，不会向第三方发真实请求，也不存密钥**。
-- **身份证号加密存储**（P3 硬化）：`insured_people.id_number` 以 HMAC 哈希列（精确查询用）+ Fernet 密文列落库（密钥派生自 `ID_ENCRYPTION_KEY`，`backend/core/id_number.py`），ORM 双写，序列化层全局排除明文；管理端明文导出需显式参数并记审计。**时效页身份证搜索已改为全号精确匹配**（不再子串 LIKE）。生产部署必须配置稳定的 `ID_ENCRYPTION_KEY`。
+- **身份证号加密存储**（P3 + p3b 硬化）：`insured_people` **没有明文列**——p3b（Alembic `a3c7e1b9d402`）已 DROP。库里只有 `id_number_hash`（keyed HMAC-SHA256，精确查询/查重用）+ `id_number_cipher`（Fernet 密文，展示/导出用），密钥派生自 `ID_ENCRYPTION_KEY`（`backend/core/id_number.py`）。
+  - ORM 上 `InsuredPerson.id_number` 是一个**描述符**（`backend/models/insured.py` 的 `_IdNumberAccessor`），不是列：读 = 解密，写 = 同时算 hash + cipher。拿它写 SQL 条件（`== / != / like / in_`）会直接抛 `TypeError`，提示改用 `id_number_hash == id_hash(值)`——这是故意的，防止有人写出一条永远查不中的明文条件而不自知。
+  - `openapi_declaration_items` 的证件号快照列叫 `id_number_masked`，只存前 3 后 4；列名即不变量，不要往里塞全号。
+  - 序列化层全局排除明文；管理端明文导出需显式参数并记审计。时效页身份证搜索是全号精确匹配（不再子串 LIKE）。生产部署必须配置稳定的 `ID_ENCRYPTION_KEY`，否则存量密文解不开。
 - **后台任务循环**：`app.py` lifespan 里有 asyncio tick 循环（AdvisoryLock 防多实例并发），驱动开放平台 webhook 投递重试与异步导出任务，不要另起第二套调度。
 - **安全姿态**：项目根、源码、`data.db`、`.env` 不得经 HTTP 触达；SPA 走**显式路由白名单**（`app.py` 里的 `_FRONTEND_ROUTES`）而非通配回退；上传的岗位视频/理赔材料**不静态挂载**，只通过短时签名 URL 下载。新增 Web 路由时，记得同步加进 `_FRONTEND_ROUTES` 白名单。
 

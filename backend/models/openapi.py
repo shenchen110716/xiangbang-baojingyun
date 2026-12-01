@@ -130,7 +130,12 @@ class OpenApiDeclarationItem(Base):
     person_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     external_person_id: Mapped[str] = mapped_column(String(64), default="")
     name: Mapped[str] = mapped_column(String(80), default="")
-    id_number: Mapped[str] = mapped_column(String(40), default="")
+    # story-p3b：申报快照**只存脱敏号**（前 3 后 4）。这一列唯一的消费者是
+    # serialize_declaration_item()，它本来就对外脱敏输出，存全号从第一天起
+    # 就是纯负担（拖库即全号）。列名带 _masked 是为了把这个不变量写死在
+    # 名字上，避免未来有人又往里塞全号。写入口统一走 declarations.py 的
+    # _masked_id()。
+    id_number_masked: Mapped[str] = mapped_column(String(40), default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|succeeded|rejected
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

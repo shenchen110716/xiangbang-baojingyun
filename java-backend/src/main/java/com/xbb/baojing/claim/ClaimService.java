@@ -1,5 +1,6 @@
 package com.xbb.baojing.claim;
 
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.xbb.baojing.common.ApiException;
 import com.xbb.baojing.common.User;
 import com.xbb.baojing.enterprise.ActualEmployerMapper;
@@ -186,7 +187,7 @@ public class ClaimService {
 
         item.setEnterpriseName(enterprise != null ? enterprise.getName() : "");
         item.setPersonName(person != null ? person.getName() : "");
-        item.setIdNumber(person != null ? person.getIdNumber() : "");
+        item.setIdNumber(person != null ? IdNumberCrypto.mask(person.plainIdNumber()) : "");
         item.setPositionName(position != null ? position.getName() : "");
         item.setActualEmployerName(employer != null ? employer.getName() : (position != null ? position.getActualEmployer() : ""));
         item.setPolicyNo(policy != null ? policy.getPolicyNo() : "");

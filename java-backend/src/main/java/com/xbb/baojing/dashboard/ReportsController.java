@@ -1,5 +1,6 @@
 package com.xbb.baojing.dashboard;
 
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xbb.baojing.claim.ClaimMapper;
 import com.xbb.baojing.common.ApiException;
@@ -226,7 +227,7 @@ public class ReportsController {
             double settlement = PricingService.amount(periodPremium(prices.policyFloorPrice(), billingMode, periodStart, periodEnd));
             double commission = PricingService.amount(periodPremium(prices.totalCommission(), billingMode, periodStart, periodEnd));
             double agentCommission = PricingService.amount(periodPremium(prices.agentCommission(), billingMode, periodStart, periodEnd));
-            rows.add(new PremiumDetailRow(member.getId(), person.getId(), person.getName(), person.getIdNumber(),
+            rows.add(new PremiumDetailRow(member.getId(), person.getId(), person.getName(), IdNumberCrypto.mask(person.plainIdNumber()),
                     enterprise != null ? enterprise.getName() : "",
                     platformView ? rowAgentId : null, platformView && rowAgent != null ? rowAgent.getName() : "",
                     employer != null ? employer.getName() : (position != null ? position.getActualEmployer() : ""),

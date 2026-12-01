@@ -1,5 +1,6 @@
 package com.xbb.baojing.insured;
 
+import com.xbb.baojing.common.IdNumberCrypto;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xbb.baojing.agent.AgentCommission;
@@ -236,7 +237,7 @@ public class PolicyController {
                 Row row = sheet.createRow(rowIdx++);
                 Object[] prefix = {policy.getPolicyNo(), enterprise != null ? enterprise.getName() : "",
                         employer != null ? employer.getName() : (position != null ? position.getActualEmployer() : ""),
-                        position != null ? position.getName() : person.getOccupation(), person.getOccupationClass(), person.getName(), person.getIdNumber(),
+                        position != null ? position.getName() : person.getOccupation(), person.getOccupationClass(), person.getName(), IdNumberCrypto.mask(person.plainIdNumber()),
                         plan != null ? plan.getInsurer() : "", plan != null ? plan.getName() : ""};
                 java.util.List<Object> valueList = new java.util.ArrayList<>(java.util.Arrays.asList(prefix));
                 if (enterpriseExport) {

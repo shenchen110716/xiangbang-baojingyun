@@ -40,7 +40,9 @@ from openapi_foundation_smoke import (  # noqa: E402  共用 ASGI 驱动与签�
 
 P1_HEAD = "c7d2e9f4a1b8"
 P2_HEAD = "d8e3f6a2b9c4"
-P3_HEAD = "e5f8a1c3d7b2"
+# 注意：这里不再钉 head 的具体修订号（曾经钉过 e5f8a1c3d7b2，每来一个
+# story 就要改一次，而且改它的人往往只是为了让测试变绿）。只钉「单一
+# head」这个真正的不变量，再钉迁移跑完后的结构事实。
 
 _cleanup_urls: list[str] = []
 
@@ -164,7 +166,7 @@ def test_migration_on_isolated_sqlite(folder):
     heads = subprocess.run([sys.executable, "-m", "alembic", "heads"],
                            cwd=ROOT, env=env, capture_output=True, text=True)
     head_lines = [l for l in heads.stdout.splitlines() if l.strip()]
-    assert len(head_lines) == 1 and P3_HEAD in head_lines[0], heads.stdout
+    assert len(head_lines) == 1, f"must keep a single alembic head:\n{heads.stdout}"
 
     with sqlite3.connect(mig_db) as conn:
         tables = {r[0] for r in conn.execute(
@@ -182,7 +184,17 @@ def test_migration_on_isolated_sqlite(folder):
                       "ix_openapi_webhook_deliveries_status",
                       "ux_openapi_idempotency_key"):
             assert index in indexes, f"{index} missing: {indexes}"
-    print("  AC1(本地) P2 迁移在隔离 SQLite 走通 ok")
+        # story-p3b 的终态：明文证件号列已 DROP，申报快照列改名脱敏。
+        # 钉结构而不是钉 revision——这才是迁移真正要保证的东西。
+        person_cols = {r[1] for r in conn.execute(
+            "PRAGMA table_info(insured_people)")}
+        assert "id_number" not in person_cols, person_cols
+        assert {"id_number_hash", "id_number_cipher"} <= person_cols, person_cols
+        decl_cols = {r[1] for r in conn.execute(
+            "PRAGMA table_info(openapi_declaration_items)")}
+        assert "id_number_masked" in decl_cols and "id_number" not in decl_cols, \
+            decl_cols
+    print("  AC1(本地) P2→p3b 迁移在隔离 SQLite 走通 ok")
 
 
 def test_scope_negatives(app, ids):
@@ -356,6 +368,7 @@ def test_idempotency_crash_window(app, session, ids):
     一份副作用。"""
     import logging
     from sqlalchemy import select
+    from backend.core.id_number import id_hash
     from backend.models import InsuredPerson, OpenApiDeclaration
     from backend.services.openapi.idempotency import IdempotencyContext
 
@@ -386,8 +399,9 @@ def test_idempotency_crash_window(app, session, ids):
 
     # 崩溃窗口内：没有任何已提交的副作用（申报单/人员都不存在）
     assert dec_count() == count_before, "save 前崩溃不得留下已提交的申报单"
+    # story-p3b：明文列已删，按证件号定位人员只能走 hash 等值
     assert session.scalar(select(InsuredPerson.id).where(
-        InsuredPerson.id_number == ID_CRASH)) is None, \
+        InsuredPerson.id_number_hash == id_hash(ID_CRASH))) is None, \
         "save 前崩溃不得留下已提交的人员"
 
     # 占位已释放：同 key 原样重试成功，副作用恰好一份
@@ -397,7 +411,7 @@ def test_idempotency_crash_window(app, session, ids):
     assert dec_count() == count_before + 1
     session.expire_all()
     people = session.scalars(select(InsuredPerson).where(
-        InsuredPerson.id_number == ID_CRASH)).all()
+        InsuredPerson.id_number_hash == id_hash(ID_CRASH))).all()
     assert len(people) == 1 and people[0].status == "pending", people
     print("  review-p2 M3 崩溃窗口（快照+副作用单事务·key 可重试） ok")
 
@@ -476,6 +490,7 @@ def test_idempotency_cleanup(session):
 def test_enrollment_declarations(app, session, ids):
     """AC3/AC4/AC5：受理与受理即拒全分支 + draft→pending 落库语义。"""
     from sqlalchemy import select
+    from backend.core.id_number import id_hash
     from backend.models import (
         Enterprise, InsuredPerson, OpenApiDeclaration, ParticipationOperation,
     )
@@ -587,10 +602,10 @@ def test_enrollment_declarations(app, session, ids):
     # 批次 B/C 实际用幂等测试建出的两张单（p2、p3 各自 pending）
     from backend.models import OpenApiDeclarationItem
     p2 = session.scalar(select(InsuredPerson).where(
-        InsuredPerson.id_number == ID_P2,
+        InsuredPerson.id_number_hash == id_hash(ID_P2),
         InsuredPerson.enterprise_id == ids["ent_a"]))
     p3 = session.scalar(select(InsuredPerson).where(
-        InsuredPerson.id_number == ID_P3,
+        InsuredPerson.id_number_hash == id_hash(ID_P3),
         InsuredPerson.enterprise_id == ids["ent_a"]))
     assert p2 is not None and p2.status == "pending"
     assert p3 is not None and p3.status == "pending"
