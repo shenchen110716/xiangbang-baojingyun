@@ -138,7 +138,37 @@ alembic_version = e5f8a1c3d7b2  （没有半升级状态）
 - 生产库 `insured_people` 当前**受影响行数为 0**（明文非空但 cipher 为空的行数 = 0），所以删前校验会直接通过。
 - 但 `DROP COLUMN` 是**不可逆的结构变更**（downgrade 能从 cipher 还原值，前提是 `ID_ENCRYPTION_KEY` 没变过）。
 - 部署前必须确认生产 `ID_ENCRYPTION_KEY` 是稳定的正式密钥：密钥一变，存量 cipher 全部解不开，而明文列已经没了。
-- **尚未部署，等用户对本次发布的明确授权。** 合并门槛已全绿（含真实 PG），剩下的只是发布决定。
+- **已部署生产（2026-12-01 14:58，经用户明确授权）。** 见下节。
+
+## 生产部署记录（2026-12-01）
+
+| 项 | 值 |
+|---|---|
+| 发布 commit | `cfba1df` |
+| 目标 | `139.9.105.198` `/opt/xbbzp-baojingyun/app`，PostgreSQL 16.15，systemd `xbbzp-baojingyun.service` |
+| 方式 | rsync `backend/` + `alembic.ini` + `web/dist` → stop → `alembic upgrade head` → start |
+| 坑 | rsync **不认 .gitignore**，这次把 `backend/.DS_Store` 带上了生产（已删）。下次 rsync 记得加 `--exclude '.DS_Store'`。 |
+| 服务中断 | **1 秒**（14:58:13 → 14:58:14） |
+| 版本变化 | `e5f8a1c3d7b2` → `a3c7e1b9d402` |
+
+**部署前备份**（`/root/backups/p3b-predeploy-20261201-145230.*`）：逻辑 dump 420K（已用 `pg_restore -l` 验证可解析，51 个 TABLE DATA 条目）、schema 文本、当前线上代码 tgz 752K。
+
+回滚命令（已记录在部署前，仍可用）：
+```
+pg_restore -c -d xbbzp_baojingyun_prod /root/backups/p3b-predeploy-20261201-145230.dump
+tar xzf /root/backups/p3b-predeploy-20261201-145230.code.tgz -C /opt/xbbzp-baojingyun/app
+# 或更轻的一条（已在真实 PG 实测）：alembic downgrade e5f8a1c3d7b2
+```
+
+**部署后对活目标的验证**（不是看部署命令说成功）：
+- 结构：`alembic_version = a3c7e1b9d402`；`insured_people.id_number` **已不存在**；hash + cipher 两列在；申报快照列已是 `id_number_masked`。
+- 启动时的 `Base.metadata.create_all` **没有**把明文列重新建回来（复查两次均为 0）——这是本次唯一值得担心的回退路径。
+- 数据完好：`enterprises=13`、`users=29`、`insured_people=0`（与部署前一致）。
+- 活目标 HTTP：`http://127.0.0.1:8001/` 200、`/docs` 200；经 nginx 的 `https://bx.xbbzp.com/` 200 且真的返回 SPA（命中 `id="app"`）。
+- 核心流程：`POST /api/auth/login` 用错密码返回 **401 + 「账号或密码错误」**，不是 500——证明认证链路（DB 查询 → 密码校验）活着。
+- 重启后 3 分钟内日志错误命中 **0**。
+
+> 前置检查（部署前）：生产 `ID_ENCRYPTION_KEY` 已设置、44 位、不是开发缺省值也不是弱占位；受影响行数（明文非空但 cipher 为空）= **0**。全程未读取、未修改生产密钥。
 
 ## 顺手修掉的过期描述（不改行为）
 - `backend/routers/insured.py:78`、`backend/services/openapi/serializers.py:149` 两处注释还在说「密文空则回退明文」——p3b 之后没有明文列可回退，留着会误导下一个人。
