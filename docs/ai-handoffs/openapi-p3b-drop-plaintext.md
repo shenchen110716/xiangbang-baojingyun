@@ -1,6 +1,6 @@
 # openapi-p3b-drop-plaintext（story-p3b：删除明文证件号列）
 
-- **状态**：implementation complete，Python + Java 全部测试门槛绿；**一道门槛未过**：新迁移未在真实 PostgreSQL 上跑过（缺 Neon 凭据，详见「未完成的门槛」）
+- **状态**：implementation complete，**全部测试门槛绿**（含真实 PostgreSQL 16.15，详见「真实 PostgreSQL 验证」）。**尚未部署生产**，等用户对本次发布的明确授权。
 - **分支**：main（本仓库工作分支），推送目标 `origin HEAD:wuyoubao-archive`
 - **前置**：story-p3-compliance（Alembic `e5f8a1c3d7b2`）
 - **代理**：Claude / 尤里
@@ -73,7 +73,7 @@ Java 的 Flyway 基线从 P3 起就没跟过——`V1__baseline.sql` 里 `insure
 | 空白 | `git diff --check` | exit 0 |
 | Alembic | `alembic heads` | `a3c7e1b9d402 (head)` 单 head |
 | 前端 | `cd web && npm run build` | exit 0 |
-| 真实 PostgreSQL | `python3 scripts/pg_migration_check.py` | ❌ **未执行**（见下） |
+| 真实 PostgreSQL | 生产 PG 16.15 一次性临时库跑 upgrade/downgrade/重放 | **24 项断言全通过**（见下） |
 
 ### 跨语言 parity（两个方向都实测过）
 `java-backend/src/test/java/com/xbb/baojing/common/IdNumberCryptoParityTest.java`（6 个用例）。
@@ -91,22 +91,54 @@ Java 的 Flyway 基线从 P3 起就没跟过——`V1__baseline.sql` 里 `insure
 - 另外钉住：同号两次密文必须不同（随机 IV——否则密文列本身就成了「谁和谁是同一个人」的等值索引）、hash 必须稳定、篡改/错版本/非 base64 一律抛而不是静默返回错值。
 - 测试在设置了 `ID_ENCRYPTION_KEY` 环境变量时自动 skip（向量按开发缺省密钥生成，换密钥解不开不是回归）。
 
-## 未完成的门槛（阻塞合并）
+## 真实 PostgreSQL 验证（2026-12-01，已通过）
 
-**新迁移未在真实 PostgreSQL 上执行过。** `python3 scripts/pg_migration_check.py` 报「缺少 Neon API key」（需 `NEON_API_KEY` 或 `~/.neon_api_key`）。
+`scripts/pg_migration_check.py` 走不通（报「缺少 Neon API key」，需 `NEON_API_KEY` 或 `~/.neon_api_key`，而生产早已不在 Neon 上）。改用等价且更强的路径，**经用户授权**：在生产那台 PostgreSQL **16.15** 上建一个一次性库 `p3b_scratch_check`，跑完即删，全程不碰生产库。
 
-CLAUDE.md 对这一条写得很直接，且有前车之鉴：v4.2 Phase 2 的 `server_default=sa.text("1")` 通过了全部 SQLite 测试，却在生产部署时被 PostgreSQL 拒绝。本迁移的风险点与那次不同类（没有布尔列默认值），主要是 `ALTER TABLE ... RENAME COLUMN` 与 `DROP COLUMN` 的 PostgreSQL 行为——这两个都是 PG 原生支持的操作，但**"应该没问题"不是证据**。
+为什么比 `pg_migration_check.py` 更强：那个脚本只证明 DDL 能不能跑完。这次是先把库升到 **P3（生产当前版本 `e5f8a1c3d7b2`）**，塞进真实数据再升级，所以连"数据有没有被弄丢"一起验了：
 
-两条可选路径（待用户定）：
-1. 提供 Neon 凭据，跑 `scripts/pg_migration_check.py`。
-2. 在生产那台 PostgreSQL 16（`139.9.105.198`）上建一个**一次性空库**跑一遍 `alembic upgrade head` 再删掉——真实 PG、不碰生产数据。需要用户授权在生产机上建删临时库。
+| 阶段 | 验的是什么 | 结果 |
+|---|---|---|
+| 1 升到 P3 | 复现生产当前结构（明文列在、快照列名为 `id_number`） | 4/4 |
+| 2 塞数据 | 甲=双写态、乙=只有明文待回填、丙=空号；申报明细 2 条全号 | 删前校验 SQL 在 PG 上如实报出 1 行孤儿 |
+| 3 升到 head | 回填 → 校验 → 脱敏改名 → DROP | 9/9 |
+| 4 downgrade | 明文能否从 cipher 完整还原 | 5/5 |
+| 5 再升一次 | 可重放 / 幂等，密文没被二次加密或清空 | 3/3 |
+| 6 删前校验红测 | 单独验证 | 见下 |
+| | | **合计 24 项，0 失败** |
+
+关键几条（不是"应该没问题"，是实测）：
+- **乙（只有明文、cipher 为空）被回填，解出的号与原号逐字相同** —— 这是整条迁移唯一会丢数据的地方，现在有实测兜底。
+- 丙（空号）三列仍为空，没被塞进 `""` 的密文或 hash。
+- 申报明细存量全号已就地脱敏成前 3 后 4，库里**再也 grep 不到任何全号**。
+- downgrade 后明文从 cipher 完整还原；申报快照保持脱敏（单向，与迁移文件声明一致）。
+- 重放一次 upgrade，密文仍解出原号——没有二次加密。
+
+### 删前校验的红测（这道保险本身也验了）
+删前校验是"cipher 没回填成功就别删列"的最后一道闸。它在正常路径上**永远不会触发**（回填刚好在它前面跑完），所以不红测一次，等于这道闸从没被验证过。做法：在临时目录的迁移副本里把回填调用注掉，让孤儿行活到校验那一步——
+
+```
+alembic 退出码 = 1
+RuntimeError: story-p3b 中止：insured_people 有 1 行明文非空但 cipher 为空，
+删除明文列会永久丢失这些证件号。请先确认 ID_ENCRYPTION_KEY 正确并成功执行回填…
+明文列是否还在 = True        （整条迁移在同一事务里回滚）
+alembic_version = e5f8a1c3d7b2  （没有半升级状态）
+乙的明文 = '440524188001010014'  （数据完好）
+```
+
+迁移文件随后用备份 md5 比对还原，仓库里的文件未被改动。
+
+### 收尾确认（跑完逐项核对）
+临时库已 `DROP DATABASE`、临时目录已删；生产库 `alembic_version` 仍为 `e5f8a1c3d7b2`、明文列仍在、`insured_people` 行数不变；`/opt/xbbzp-baojingyun/app` 时间戳仍是 2026-11-22（未被 rsync 污染）；`xbbzp-baojingyun.service` 仍 `active`。用的是一次性密钥 `p3b-scratch-verify-key-…`，**没有读取也没有改动生产 `ID_ENCRYPTION_KEY`**。
+
+> 复验方式：本次验证脚本是一次性的（已随临时目录删除）。要重跑就按上表的 6 个阶段重建：建临时库 → `alembic upgrade e5f8a1c3d7b2` → 插 3 行人员 + 2 条申报明细 → `alembic upgrade head` → 断言 → `downgrade` → 删库。注意 `backfill_insured_id_numbers` 在非 SQLite 库上遇到开发缺省密钥会抛 `RuntimeError`，所以必须导出一个非缺省的 `ID_ENCRYPTION_KEY`。
 
 ## 生产影响
 
 - 生产库 `insured_people` 当前**受影响行数为 0**（明文非空但 cipher 为空的行数 = 0），所以删前校验会直接通过。
 - 但 `DROP COLUMN` 是**不可逆的结构变更**（downgrade 能从 cipher 还原值，前提是 `ID_ENCRYPTION_KEY` 没变过）。
 - 部署前必须确认生产 `ID_ENCRYPTION_KEY` 是稳定的正式密钥：密钥一变，存量 cipher 全部解不开，而明文列已经没了。
-- **尚未部署，等用户对本次发布的明确授权。**
+- **尚未部署，等用户对本次发布的明确授权。** 合并门槛已全绿（含真实 PG），剩下的只是发布决定。
 
 ## 顺手修掉的过期描述（不改行为）
 - `backend/routers/insured.py:78`、`backend/services/openapi/serializers.py:149` 两处注释还在说「密文空则回退明文」——p3b 之后没有明文列可回退，留着会误导下一个人。

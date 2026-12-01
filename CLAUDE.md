@@ -86,8 +86,12 @@ cd java-backend && mvn -q compile   # 或 mvn test
 - 用户、认证、RBAC、计费、佣金、看板、公共类型、公共路由和数据库迁移必须串行修改。
 - 如果两个任务需要同一公共文件，后开始的一方暂停该文件，先处理文档、测试或无依赖部分，并在交接文件中标记阻塞。
 - 新 Alembic 迁移必须基于最新已合并迁移；生产执行过的迁移只可追加修正，不可改写。
-- **新迁移合并前必须在真实 PostgreSQL 上执行一次**（`python3 scripts/pg_migration_check.py`，需 Neon 凭据）。
+- **新迁移合并前必须在真实 PostgreSQL 上执行一次。**
   SQLite 通过与离线 SQL 生成都**不足以**证明 PostgreSQL 可用：离线 SQL 只验证语法、不校验类型。
+  `scripts/pg_migration_check.py` 需要 Neon 凭据（`NEON_API_KEY` 或 `~/.neon_api_key`），而生产已迁出 Neon，这条路通常走不通。
+  可用的等价路径（story-p3b 用的就是这条，见 `docs/ai-handoffs/openapi-p3b-drop-plaintext.md`）：**经用户授权**在生产那台
+  PostgreSQL 上建一次性临时库，先 `alembic upgrade <生产当前 revision>` 复现生产结构，塞进代表性数据，再 `alembic upgrade head`
+  并断言数据没丢，最后 `downgrade` + 删库。只验空库 DDL 会漏掉回填/改名类迁移真正的风险——数据丢失。
   v4.2 Phase 2 的 `server_default=sa.text("1")` 在布尔列上通过了全部 SQLite 测试，却在生产部署时
   被 PostgreSQL 拒绝。布尔列默认值一律用 `sa.true()`/`sa.false()`，不要用 `text("1")`。
 - Python/Alembic 是数据库迁移的唯一权威，Java 只同步运行时模型和 Mapper。
