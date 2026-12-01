@@ -95,11 +95,17 @@ def _build_insured_xlsx(session: Session, task: ExportTask, params: dict) -> byt
     import openpyxl
 
     sensitive = bool(params.get("sensitive"))
+    # security-audit H1：按入队快照的授权单位范围过滤——限定单位的 key 不能
+    # 通过异步导出口径拖到整企业名单。旧任务无此字段（params.get→None）时
+    # 等价于不限，语义与历史一致。
+    raw_employer_ids = params.get("employer_ids")
+    employer_ids = frozenset(raw_employer_ids) if raw_employer_ids is not None else None
     query = insured_persons_query(
         session, task.enterprise_id,
         status=params.get("status"),
         position_id=params.get("position_id"),
-        updated_since=parse_updated_since(params.get("updated_since")))
+        updated_since=parse_updated_since(params.get("updated_since")),
+        employer_ids=employer_ids)
 
     # write_only：流式落盘，不把整本工作簿驻留内存（review-p1 m4）。
     book = openpyxl.Workbook(write_only=True)

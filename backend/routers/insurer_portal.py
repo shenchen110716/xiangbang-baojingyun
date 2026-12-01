@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.db import db
+from ..core.id_number import mask_id_number
 from ..core.rbac import require_insurer_scope
 from ..core.security import current_user
 from ..models import Insurer, InsurancePlan, InsuredPerson, PolicyMember, User, WorkPosition
@@ -99,6 +100,10 @@ def _insurer_person_payload(session: Session, item: InsuredPerson) -> dict:
     # 直接用原始列，要跑一遍 effective_person_status 才是"待生效"这类展示口径
     # 该有的真实状态，不然 serialize() 直出的 status 可能是过期值。
     payload = serialize(item)
+    # security-audit H2：保司核保视图只认脱敏号。serialize() 已全局排除明文 id_number，
+    # 这里显式回填脱敏值——保司是外部主体，核保只需比对姓名+后四位，绝不下发全号
+    # （此前 serialize(item) 把明文证件号整列裸奔给了保司账号）。
+    payload["id_number"] = mask_id_number(item.decrypted_id_number())
     member = session.scalar(select(PolicyMember).where(PolicyMember.person_id == item.id).order_by(PolicyMember.id.desc()))
     effective_at, terminated_at = (member.effective_at, member.terminated_at) if member else (None, None)
     payload["effective_at"], payload["terminated_at"] = effective_at, terminated_at

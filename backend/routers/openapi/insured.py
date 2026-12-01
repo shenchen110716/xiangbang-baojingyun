@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ...core import storage
 from ...core.db import db
 from ...core.file_tokens import DEFAULT_TTL_SECONDS, make_download_token, verify_download_token
-from ...models import ExportTask, InsuredPerson, ParticipationOperation
+from ...models import ExportTask, InsuredPerson, ParticipationOperation, WorkPosition
 from ...services.openapi.audit import SENSITIVE_SCOPE, audit_sensitive
 from ...services.openapi.auth import OpenApiPrincipal, require_scope
 from ...services.openapi.export_tasks import enqueue_export
@@ -53,6 +53,15 @@ def _get_own_person(session: Session, principal: OpenApiPrincipal,
     # 跨租户与不存在同一回答：404 模糊，不泄漏存在性（AC6）。
     if person is None or person.enterprise_id != principal.enterprise_id:
         raise OpenApiError(404, E_BIZ, "资源不存在")
+    # security-audit H1：密钥被限定实际工作单位时，单条按 id 直取也必须落在
+    # 授权范围内——否则限定单位 A 的 key 仍能用 /{person_id} 逐一枚举读到整个
+    # 企业的人。越权与不存在同一回答（404 模糊），不泄漏存在性（同 AC6 口径）。
+    if principal.allowed_employer_ids is not None:
+        position = (session.get(WorkPosition, person.position_id)
+                    if person.position_id else None)
+        employer_id = position.actual_employer_id if position else None
+        if not principal.is_employer_allowed(employer_id):
+            raise OpenApiError(404, E_BIZ, "资源不存在")
     return person
 
 
@@ -70,7 +79,8 @@ def list_insured_persons(
     query = insured_persons_query(
         session, principal.enterprise_id, status=status,
         position_id=position_id,
-        updated_since=parse_updated_since(updated_since))
+        updated_since=parse_updated_since(updated_since),
+        employer_ids=principal.allowed_employer_ids)
     rows, next_cursor = paginate(query, cursor, limit)
     # 先序列化再审计：audit 的 commit 会使已加载行过期，放在前面会让随后
     # 的逐行序列化触发逐行 re-SELECT（review-p1 m3）。
@@ -137,11 +147,13 @@ def export_insured_persons(
     sensitive = SENSITIVE_SCOPE in principal.scopes
     insured_persons_query(session, principal.enterprise_id,
                           status=payload.status,
-                          position_id=payload.position_id)
+                          position_id=payload.position_id,
+                          employer_ids=principal.allowed_employer_ids)
     params = export_params(status=payload.status,
                            position_id=payload.position_id,
                            updated_since=payload.updated_since,
-                           sensitive=sensitive)
+                           sensitive=sensitive,
+                           employer_ids=principal.allowed_employer_ids)
     task = enqueue_export(session, principal, "insured_persons", params)
     if sensitive:
         audit_sensitive(session, principal, request,

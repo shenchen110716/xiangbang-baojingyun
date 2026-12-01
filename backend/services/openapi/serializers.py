@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from ...core.business_time import as_business_time
 from ...models import (
     Enterprise, InsuredPerson, Invoice, LedgerEntry, ParticipationOperation,
-    Policy, PolicyMember,
+    Policy, PolicyMember, WorkPosition,
 )
 from ...routers.openapi.common import E_BIZ, OpenApiError
 from ..accruals import usage_account_view
@@ -77,16 +77,26 @@ def parse_updated_since(raw: Optional[str]) -> Optional[datetime]:
 def insured_persons_query(session: Session, enterprise_id: int, *,
                           status: Optional[str] = None,
                           position_id: Optional[int] = None,
-                          updated_since: Optional[datetime] = None):
+                          updated_since: Optional[datetime] = None,
+                          employer_ids: Optional[frozenset[int]] = None):
     """名单查询（AC2）；列表端点与异步导出共用同一套过滤语义。
 
     updated_since 的"更新"没有现成列（insured_people 无 updated_at），按
     业务事件口径近似：人员建档、保障期写入/终止、参停保操作任一发生在
     updated_since 之后即视为有更新。naive 列用业务时钟（北京）口径比较，
     tz-aware 列用 UTC。
+
+    security-audit H1：employer_ids 不为 None 时，密钥被限定在这些实际工作
+    单位（actual_employer_id）内——join 岗位表按 actual_employer_id 过滤，
+    把 BOLA（一个只授权单位 A 的 key 读到整个企业名单）挡在查询层。None =
+    不限，企业全部单位可见（沿用 v1 语义）。
     """
     query = session.query(InsuredPerson).filter(
         InsuredPerson.enterprise_id == enterprise_id)
+    if employer_ids is not None:
+        query = query.join(
+            WorkPosition, InsuredPerson.position_id == WorkPosition.id
+        ).filter(WorkPosition.actual_employer_id.in_(employer_ids))
     if status is not None:
         if status not in INSURED_STATUS_SEMANTICS:
             raise OpenApiError(
@@ -219,11 +229,17 @@ def serialize_invoice(invoice: Invoice) -> dict:
 
 
 def export_params(*, status: Optional[str], position_id: Optional[int],
-                  updated_since: Optional[str], sensitive: bool) -> str:
-    """导出任务参数快照（AC7）：过滤条件 + 入队那一刻的脱敏口径。"""
+                  updated_since: Optional[str], sensitive: bool,
+                  employer_ids: Optional[frozenset[int]] = None) -> str:
+    """导出任务参数快照（AC7）：过滤条件 + 入队那一刻的脱敏口径。
+
+    security-audit H1：把密钥的授权单位范围一并快照进任务参数——异步导出
+    worker 必须按入队那一刻的 employer_ids 过滤，否则限定单位的 key 仍能通过
+    导出口径拖到整企业名单。None = 不限。"""
     return json.dumps({
         "status": status,
         "position_id": position_id,
         "updated_since": updated_since,
         "sensitive": sensitive,
+        "employer_ids": sorted(employer_ids) if employer_ids is not None else None,
     }, ensure_ascii=False)

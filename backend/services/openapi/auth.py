@@ -56,6 +56,15 @@ class OpenApiPrincipal:
     # None = 企业全部实际工作单位（沿用 v1 语义）。
     allowed_employer_ids: Optional[frozenset[int]]
 
+    def is_employer_allowed(self, actual_employer_id: Optional[int]) -> bool:
+        """security-audit H1：密钥限定了实际工作单位时的越权判定（BOLA 防护）。
+        None = 不限，企业全部单位可见；否则人/岗位必须落在授权单位集合内——
+        没有归属单位（actual_employer_id is None）的资源对受限密钥一律不可见，
+        避免"无单位"成为绕过授权范围的后门。"""
+        if self.allowed_employer_ids is None:
+            return True
+        return actual_employer_id is not None and actual_employer_id in self.allowed_employer_ids
+
 
 def current_rate_limit() -> int:
     return int(os.getenv("OPENAPI_RATE_LIMIT_PER_SEC", "10"))

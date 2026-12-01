@@ -73,10 +73,14 @@ def _coverage_dates(session: Session, person_id: int) -> tuple[datetime | None, 
     return (member.effective_at, member.terminated_at) if member else (None, None)
 
 
-def _person_payload(session: Session, item: InsuredPerson) -> dict:
+def _person_payload(session: Session, item: InsuredPerson, user: User) -> dict:
     payload = serialize(item)
     # 双写期展示读：密文列优先、空则回退明文（story-p3-compliance AC3）。
-    payload["id_number"] = item.decrypted_id_number()
+    # security-audit M1：列表/详情默认脱敏——只有平台管理员（admin）在界面上看全号；
+    # 企业端看到的是脱敏号，要全号必须走 /insured/export?plaintext（admin + 审计）的
+    # 受控路径，否则普通企业账号即可批量取全号，把 export 的受控拖库管控架空。
+    plain = item.decrypted_id_number()
+    payload["id_number"] = plain if user.role == "admin" else mask_id_number(plain)
     effective_at, terminated_at = _coverage_dates(session, item.id)
     payload["effective_at"], payload["terminated_at"] = effective_at, terminated_at
     payload["status"] = effective_person_status(item, terminated_at)
@@ -117,7 +121,7 @@ def insured(q: str = "", policy_id: int = 0, user: User = Depends(current_user),
     if q: stmt = stmt.where(or_(InsuredPerson.name.contains(q), InsuredPerson.phone.contains(q)))
     result=[]
     for x in session.scalars(stmt):
-        item=_person_payload(session,x)
+        item=_person_payload(session,x,user)
         # x.policy_id is cleared the moment a stop is scheduled (even a
         # future-dated 临时日结 auto-expiry) — once effective_person_status
         # has decided the person is still actually active, fall back to the
@@ -157,7 +161,7 @@ def insured_export(ids: str = Query(..., description="逗号分隔的参保员�
     sheet.append(['姓名','身份证号','手机号','状态','投保单位','实际用工单位','岗位','保险公司','保险方案','生效时间','停保时间'])
     status_label={'pending':'待生效','active':'在保','stopped':'已停保','draft':'未参保'}
     for x in session.scalars(stmt):
-        item=_person_payload(session,x)
+        item=_person_payload(session,x,user)
         # 和小程序 employees.js 的 isPendingEffective() 同一条判断：已通过
         # （active）但 effective_at 还没到的人也算"待生效"，不能只看
         # status==='pending'，不然导出的状态列会和列表页面对不上。
@@ -214,7 +218,7 @@ def add_person(data: PersonIn, user: User = Depends(current_user), session: Sess
         payload['status']='draft'
         item = InsuredPerson(**payload); session.add(item); session.commit(); session.refresh(item)
         audit(session, user, "create", "insured_person", str(item.id), "draft")
-        return _person_payload(session, item)
+        return _person_payload(session, item, user)
     item = InsuredPerson(**payload); session.add(item); session.flush()
     member = correct_person_policy_dates(session, item, effective_at, terminated_at)
     # review-p2 M2：状态翻转统一走 apply_person_status（新人无申报项，钩子为 no-op，语义不变）。
@@ -222,7 +226,7 @@ def add_person(data: PersonIn, user: User = Depends(current_user), session: Sess
     record_operation(session, user=user, person=item, operation_type="enrollment")
     if member is not None and member.terminated_at is not None:
         record_operation(session, user=user, person=item, operation_type="termination")
-    session.commit(); session.refresh(item); audit(session, user, "create", "insured_person", str(item.id)); return _person_payload(session, item)
+    session.commit(); session.refresh(item); audit(session, user, "create", "insured_person", str(item.id)); return _person_payload(session, item, user)
 
 
 @router.post("/insured/batch-enroll")
@@ -333,7 +337,7 @@ def update_person(item_id:int,data:PersonUpdate,user:User=Depends(current_user),
         if member is not None: apply_person_status(session, item, 'stopped' if member.terminated_at is not None else 'active', enforce_transition=False)
         record_operation(session, user=user, person=item,
                          operation_type='termination' if terminated_at is not None else 'enrollment')
-    session.commit();audit(session,user,'update','insured_person',str(item.id));return _person_payload(session,item)
+    session.commit();audit(session,user,'update','insured_person',str(item.id));return _person_payload(session,item,user)
 
 @router.patch("/insured/{item_id}/status")
 def insured_status(item_id:int,status_value:Literal["active","stopped","pending"]=Query(...,alias="status"),user:User=Depends(current_user),session:Session=Depends(db)):
@@ -355,7 +359,7 @@ def insured_status(item_id:int,status_value:Literal["active","stopped","pending"
     # （review-p2 M2），与状态变更同一事务；状态机断言已在上面做（必须先于
     # activate/terminate 的保障期操作），这里不重复 enforce。
     apply_person_status(session, item, status_value, enforce_transition=False)
-    session.commit();audit(session,user,"status_change","insured_person",str(item.id),status_value);return _person_payload(session,item)
+    session.commit();audit(session,user,"status_change","insured_person",str(item.id),status_value);return _person_payload(session,item,user)
 
 @router.patch("/insured/{item_id}/insurer-flag", dependencies=[Depends(require_role("insurer", detail="仅保司账号可标注参停保异常"))])
 def flag_insured_person(item_id:int,data:InsurerFlagIn,user:User=Depends(current_user),session:Session=Depends(db)):
@@ -370,7 +374,7 @@ def flag_insured_person(item_id:int,data:InsurerFlagIn,user:User=Depends(current
     item.insurer_flagged_at=datetime.now() if reason else None
     item.insurer_flagged_by=user.id if reason else None
     session.commit();audit(session,user,'update','insured_person_flag',str(item.id),reason or 'cleared')
-    return _person_payload(session,item)
+    return _person_payload(session,item,user)
 
 @router.get("/insured/{item_id}/policy-members")
 def insured_policy_members(item_id: int, user: User = Depends(current_user), session: Session = Depends(db)):

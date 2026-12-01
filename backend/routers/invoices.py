@@ -48,8 +48,11 @@ def _invoice_with_document(item: Invoice, session: Session) -> dict:
     return payload
 
 
-@router.get("/invoices/monthly-summary")
+@router.get("/invoices/monthly-summary", dependencies=[Depends(require_role("admin", "enterprise", detail="无权查看其他单位"))])
 def invoice_monthly_summary(enterprise_id: int = Query(...), user: User = Depends(current_user), session: Session = Depends(db)):
+    # security-audit M2：必须和 /invoices/titles 同口径先过 require_role。assert_enterprise_scope
+    # 对 insurer 角色是放行（只收 enterprise），单靠它保司账号可传任意 enterprise_id
+    # 读到别家单位的当月保费/服务费账单——按角色白名单（仅 admin/enterprise）挡在门口。
     """按自然月统计当月应开票费用（保费、系统服务费），并标记本月是否已开票，
     供申请发票时自动带出开票金额（保经云问题 7.18 第 6 条）。"""
     assert_enterprise_scope(user, enterprise_id, "无权查看其他单位")

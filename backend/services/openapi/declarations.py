@@ -110,14 +110,22 @@ def _reject_reason_for_enrollment(session: Session, enterprise_id: int,
 
 
 def _position_or_422(session: Session, enterprise_id: int,
-                     position_id: Optional[int]) -> Optional[WorkPosition]:
+                     position_id: Optional[int],
+                     allowed_employer_ids: Optional[frozenset[int]] = None) -> Optional[WorkPosition]:
     """AC4(e)：岗位必须是本企业已审核岗位；不存在与不属本企业同一句话，
-    不泄漏他企业岗位的存在性。"""
+    不泄漏他企业岗位的存在性。
+
+    security-audit H1：密钥被限定实际工作单位时，岗位的 actual_employer_id
+    还必须落在授权集合内——否则限定单位 A 的 key 能给单位 B 的岗位写参保。
+    与"岗位不属本企业"同一句话，不泄漏范围外岗位的存在性。"""
     if not position_id:
         return None
     position = session.get(WorkPosition, position_id)
     if (position is None or position.enterprise_id != enterprise_id
             or position.status != "approved"):
+        raise HTTPException(422, "岗位不存在或不属于当前企业（仅限本企业已审核通过的岗位）")
+    if (allowed_employer_ids is not None
+            and position.actual_employer_id not in allowed_employer_ids):
         raise HTTPException(422, "岗位不存在或不属于当前企业（仅限本企业已审核通过的岗位）")
     return position
 
@@ -133,7 +141,8 @@ def accept_enrollment_declaration(session: Session, principal,
     # 错误，不是名单数据质量问题，混在 per-item 拒绝里会被当成「这个人不行」。
     positions = {
         item.get("position_id"): _position_or_422(
-            session, principal.enterprise_id, item.get("position_id"))
+            session, principal.enterprise_id, item.get("position_id"),
+            principal.allowed_employer_ids)
         for item in items if item.get("position_id")
     }
 
@@ -243,7 +252,8 @@ def accept_termination_declaration(session: Session, principal,
             id_number=id_number)
         session.add(row)
         person = _find_termination_target(session, principal.enterprise_id,
-                                          item.get("person_id"), id_number)
+                                          item.get("person_id"), id_number,
+                                          principal.allowed_employer_ids)
         reason = None
         if person is None:
             # 跨租户与不存在同一句话（404 模糊口径，AC17）。
@@ -274,15 +284,33 @@ def accept_termination_declaration(session: Session, principal,
     return declaration
 
 
+def _person_employer_in_scope(session: Session, person: InsuredPerson,
+                              allowed_employer_ids: Optional[frozenset[int]]) -> bool:
+    """security-audit H1：人员的实际工作单位是否落在密钥授权范围内。
+    None = 不限；否则人员岗位的 actual_employer_id 必须在集合内，无岗位/无
+    单位的人对受限密钥一律不可见（不可停保）。"""
+    if allowed_employer_ids is None:
+        return True
+    position = session.get(WorkPosition, person.position_id) if person.position_id else None
+    employer_id = position.actual_employer_id if position else None
+    return employer_id is not None and employer_id in allowed_employer_ids
+
+
 def _find_termination_target(session: Session, enterprise_id: int,
                              person_id: Optional[int],
-                             id_number: str) -> Optional[InsuredPerson]:
+                             id_number: str,
+                             allowed_employer_ids: Optional[frozenset[int]] = None) -> Optional[InsuredPerson]:
+    def _in_scope(person: Optional[InsuredPerson]) -> Optional[InsuredPerson]:
+        # 范围外与不存在同答（不泄漏存在性）——限定单位 A 的 key 不能停单位 B 的人。
+        if person is None or not _person_employer_in_scope(session, person, allowed_employer_ids):
+            return None
+        return person
     if person_id:
         person = session.get(InsuredPerson, person_id)
         # 他企业人员与不存在同答（不泄漏存在性）。
         if person is None or person.enterprise_id != enterprise_id:
             return None
-        return person
+        return _in_scope(person)
     if id_number:
         # review-p2 minor：优先取在保/待生效行——同证件号可能另有后建的
         # draft 行（如申报被拒后的建档残留），按 id 倒序会让 draft 遮蔽
@@ -294,12 +322,12 @@ def _find_termination_target(session: Session, enterprise_id: int,
                 InsuredPerson.status.in_(_IN_FORCE_STATUSES))
             .order_by(InsuredPerson.id.desc()).limit(1))
         if person is not None:
-            return person
-        return session.scalar(
+            return _in_scope(person)
+        return _in_scope(session.scalar(
             select(InsuredPerson).where(
                 InsuredPerson.enterprise_id == enterprise_id,
                 InsuredPerson.id_number_hash == id_hash(id_number))
-            .order_by(InsuredPerson.id.desc()).limit(1))
+            .order_by(InsuredPerson.id.desc()).limit(1)))
     return None
 
 
