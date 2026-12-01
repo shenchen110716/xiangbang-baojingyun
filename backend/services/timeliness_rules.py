@@ -20,16 +20,23 @@ from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from ..core.business_time import BUSINESS_TIMEZONE_NAME
 from ..models import InsurancePlan
 
 # Bump whenever any algorithm below changes. It participates in the recalc
 # idempotency key, so a bump makes previously computed results recomputable
 # instead of silently stale.
-RULE_VERSION: int = 1
+# v2：默认业务时区由 Australia/Melbourne 纠正为 core.business_time 的唯一来源
+# （中国保险系统 = Asia/Shanghai）。按本常量的约定 bump，让此前用旧时区算出的
+# 结果变成"可重算"而不是悄悄过期。
+RULE_VERSION: int = 2
 
 # 月保单入职、离职反馈均允许 24 小时宽限；按天或即时产品不设宽限（§20.3）。
 _MONTHLY_FEEDBACK_GRACE_SECONDS = 86400
-_DEFAULT_TIMEZONE = "Australia/Melbourne"
+# 唯一来源是 core.business_time：本模块过去自带一份 "Australia/Melbourne"，
+# 与 business_time 的 Asia/Shanghai 默认相差 10 小时。生产靠 BUSINESS_TIMEZONE
+# 环境变量兜住了，但任何没设这个变量的环境都会算出差 10 小时的时效判定。
+_DEFAULT_TIMEZONE = BUSINESS_TIMEZONE_NAME
 
 
 def rule_snapshot(plan: InsurancePlan) -> dict:
@@ -45,6 +52,23 @@ def rule_snapshot(plan: InsurancePlan) -> dict:
         "feedback_grace_seconds": (
             _MONTHLY_FEEDBACK_GRACE_SECONDS if billing_mode == "monthly" else 0
         ),
+        "rule_version": RULE_VERSION,
+    }
+
+
+def default_rule_snapshot() -> dict:
+    """没有 operation 快照、也找不到产品时的兜底规则（月保单口径）。
+
+    timeliness_recalc 过去自己内联了一份一模一样的 dict，两份各写各的默认时区，
+    于是只改一处就会漂。这里是唯一来源。
+    """
+    return {
+        "billing_mode": "monthly",
+        "effective_mode": "next_day",
+        "leave_is_last_working_day": True,
+        "min_coverage_seconds": 0,
+        "business_timezone": os.getenv("BUSINESS_TIMEZONE", _DEFAULT_TIMEZONE),
+        "feedback_grace_seconds": _MONTHLY_FEEDBACK_GRACE_SECONDS,
         "rule_version": RULE_VERSION,
     }
 

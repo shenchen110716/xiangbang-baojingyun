@@ -18,9 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.core.business_time import BUSINESS_TIMEZONE_NAME
 from backend.models import InsurancePlan
 from backend.services.timeliness_rules import (
     RULE_VERSION,
+    default_rule_snapshot,
     feedback_deadline,
     normalize_enrollment,
     normalize_termination,
@@ -50,6 +52,44 @@ def test_snapshot_carries_the_rule_version():
 def test_snapshot_records_business_timezone():
     # §8 时区是版本化规则的一部分，不能依赖进程级全局值来解释历史。
     assert rule_snapshot(plan())["business_timezone"]
+
+
+def test_default_timezone_is_the_business_clock_not_melbourne():
+    """默认业务时区必须跟 core.business_time 同源。
+
+    回归：本模块曾自带 _DEFAULT_TIMEZONE = "Australia/Melbourne"，而
+    business_time 的默认是 Asia/Shanghai——同一个系统里两套业务时钟，相差
+    10 小时。生产靠 BUSINESS_TIMEZONE 环境变量兜住了，所以这个洞在生产看不见，
+    任何没设该变量的环境（本地、CI、新机器）都会算出差 10 小时的时效判定。
+    """
+    assert rule_snapshot(plan())["business_timezone"] == BUSINESS_TIMEZONE_NAME
+    assert "Melbourne" not in rule_snapshot(plan())["business_timezone"]
+
+
+def test_recalc_fallback_rule_cannot_drift_from_the_snapshot():
+    """兜底规则与 rule_snapshot 必须给出同一个业务时区。
+
+    回归：timeliness_recalc._rule_for 过去内联了一份自己的默认 dict，里面
+    硬编码 Australia/Melbourne 且完全不读环境变量。于是"没有冻结快照、也找不到
+    产品"的那条路径会用另一个时区算时效——两份副本各写各的，改一处必然漏另一处。
+    现在两者同源，这条断言就是防它再分叉的闸。
+    """
+    fallback = default_rule_snapshot()
+    assert fallback["business_timezone"] == rule_snapshot(plan())["business_timezone"]
+    assert fallback["rule_version"] == RULE_VERSION
+    # 兜底是月保单口径，宽限与 rule_snapshot 的月保单一致
+    assert fallback["feedback_grace_seconds"] == \
+        rule_snapshot(plan(billing_mode="monthly"))["feedback_grace_seconds"]
+
+
+def test_recalc_uses_the_shared_fallback_not_its_own_copy():
+    """静态保证：recalc 模块里不许再出现自己的时区字面量。"""
+    from pathlib import Path as _P
+    src = (_P(__file__).resolve().parents[1]
+           / "backend" / "services" / "timeliness_recalc.py").read_text()
+    code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
+    assert "Melbourne" not in code, "recalc 又自带时区字面量了"
+    assert "default_rule_snapshot" in code, "recalc 应复用共享兜底规则"
 
 
 def test_normalize_termination_monthly_is_next_business_midnight():

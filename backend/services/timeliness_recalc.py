@@ -45,7 +45,7 @@ from .timeliness_engine import (
     judge_termination,
 )
 from .timeliness_responsibility import attribute
-from .timeliness_rules import RULE_VERSION, rule_snapshot
+from .timeliness_rules import RULE_VERSION, default_rule_snapshot, rule_snapshot
 
 CALCULATION_VERSION = 1
 MAX_OUTBOX_ATTEMPTS = 5
@@ -105,12 +105,7 @@ def _rule_for(session: Session, fact: EmploymentFact,
     plan = _plan_for(session, fact)
     if plan is not None:
         return rule_snapshot(plan)
-    return {
-        "billing_mode": "monthly", "effective_mode": "next_day",
-        "leave_is_last_working_day": True, "min_coverage_seconds": 0,
-        "business_timezone": "Australia/Melbourne",
-        "feedback_grace_seconds": 86400, "rule_version": RULE_VERSION,
-    }
+    return default_rule_snapshot()
 
 
 def _coverages(session: Session, fact: EmploymentFact) -> list[Coverage]:

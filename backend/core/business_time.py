@@ -6,7 +6,10 @@ from zoneinfo import ZoneInfo
 # 中国保险系统，业务时钟统一用北京时间（UTC+8）。之前默认 Australia/Melbourne
 # （UTC+10/+11）导致 business_now() 与 UTC 存的 created_at 相差约 10 小时，表现为
 # “添加时间与生效时间不一致”（保经云问题 7.15 第 1 条）。
-BUSINESS_TIMEZONE = ZoneInfo(os.getenv("BUSINESS_TIMEZONE", "Asia/Shanghai"))
+# 时区名字也要导出：时效引擎要把它写进规则快照（存的是字符串不是 ZoneInfo），
+# 过去它自己留了一份 "Australia/Melbourne" 的副本，于是同一个系统里两套业务时钟。
+BUSINESS_TIMEZONE_NAME = os.getenv("BUSINESS_TIMEZONE", "Asia/Shanghai")
+BUSINESS_TIMEZONE = ZoneInfo(BUSINESS_TIMEZONE_NAME)
 
 
 def business_default() -> datetime:
