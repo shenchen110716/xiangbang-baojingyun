@@ -85,7 +85,6 @@ def test_settlement_cumulative_includes_already_stopped_people():
     区间同样要计入累计总额，且累计合计不应该因为保单本身状态不是 active
     就被漏掉。"""
     from datetime import datetime, timedelta, timezone
-    from backend.core.business_time import business_today
 
     with SessionLocal() as s:
         insurer = Insurer(name="停保累计测试保司"); s.add(insurer); s.flush()
@@ -96,9 +95,14 @@ def test_settlement_cumulative_includes_already_stopped_people():
         s.add(policy); s.flush()
         person = InsuredPerson(enterprise_id=enterprise.id, name="已停保甲", id_number="340123199001019994", status="stopped", policy_id=None)
         s.add(person); s.flush()
-        today = business_today()
-        effective = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
+        # 生效日必须明确早于停保日，且不能用"本月 1 号"——每月 1 号跑这个测试时
+        # 本月 1 号就是今天，而 terminated=昨天 落在上个月，区间直接倒挂
+        # （effective > terminated），billable_date_range 正确地判定不可计费并
+        # 返回 None，人就被跳过，insured_count 变 0。这不是业务逻辑的问题，是
+        # 这条 fixture 自己每月 1 号必翻车。改成相对今天的固定窗口，与当天是
+        # 几号无关。
         terminated = datetime.now(timezone.utc) - timedelta(days=1)
+        effective = terminated - timedelta(days=10)
         s.add(PolicyMember(policy_id=policy.id, person_id=person.id, effective_at=effective, terminated_at=terminated, status="stopped"))
         user = User(username="stopped_cumulative_insurer", password_hash=pwd.hash("test1234"), name="保司账号", role="insurer", insurer_id=insurer.id)
         s.add(user); s.commit()
