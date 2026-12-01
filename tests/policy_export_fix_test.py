@@ -50,7 +50,7 @@ def run():
                                   effective_mode="immediate", billing_mode="daily", status="active")
             session.add(plan); session.flush()
             position = WorkPosition(enterprise_id=enterprise.id, actual_employer_id=employer.id,
-                                     name="测试岗位", occupation_class="1-4类", plan_id=plan.id, status="approved")
+                                     name="测试岗位", occupation_class="1-3类", plan_id=plan.id, status="approved")
             session.add(position); session.flush()
             policy = Policy(policy_no="POL-EXPORT-FIX-TEST", enterprise_id=enterprise.id, plan_id=plan.id, status="active")
             session.add(policy); session.flush()
@@ -60,7 +60,7 @@ def run():
             # 清空/改指别处，但这份保单当时的在保记录（PolicyMember）还在的真实场景。
             person = InsuredPerson(enterprise_id=enterprise.id, name="导出修复测试员工",
                                     id_number="110101199001010011", position_id=position.id,
-                                    occupation_class="1-4类", status="active", policy_id=None)
+                                    occupation_class="1-3类", status="active", policy_id=None)
             session.add(person); session.flush()
             session.add(PolicyMember(policy_id=policy.id, person_id=person.id,
                                       effective_at=business_now() - timedelta(days=1), status="active"))

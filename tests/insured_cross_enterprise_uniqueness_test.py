@@ -89,7 +89,7 @@ def run():
             # 7. bulk_add_people（批量拍照/表格添加）遵守同一条姓名一致性规则：
             #    批次里一行的身份证号在系统里对应了不同姓名才报错，纯粹的跨单位/
             #    同单位重复不再是错误。
-            position = WorkPosition(enterprise_id=ent_a.id, name="批量测试岗位", occupation_class="1-4类", status="approved")
+            position = WorkPosition(enterprise_id=ent_a.id, name="批量测试岗位", occupation_class="1-3类", status="approved")
             session.add(position); session.commit(); session.refresh(position)
             bulk_result = bulk_add_people(
                 BulkPersonIn(enterprise_id=ent_a.id, position_id=position.id, rows=[

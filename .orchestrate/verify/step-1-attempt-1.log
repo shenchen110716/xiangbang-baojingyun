@@ -1,13 +1,26 @@
-CMD: wc -l + grep checks on knowledge outputs (2026-11-19T03:25:27Z)
-     157 knowledge/registry/api.yaml
-     118 knowledge/registry/db.md
-      72 knowledge/registry/app.md
-     180 knowledge/architecture/structure.md
-      99 knowledge/architecture/decisions.md
-     626 total
-26
-147:## 设计方案勘误（对照 docs/open-api-platform-design.md，逐条核对后）
-77:## AD-007: 私有文件只走短时签名下载，不静态挂载
-85:## AD-008: SPA 路由显式白名单，项目根不可经 HTTP 触达
-93:## AD-009: 敏感证件号 = HMAC 哈希列 + Fernet 密文列 + 脱敏展示
-EXIT: 0
+# step 1 verify — brainstorm 产出规格
+## 命令 1: 规格文件存在且含编号验收标准
+$ test -f <spec> && grep -c "^### AC" <spec>
+exit=0  AC 条数=0
+行数=     633
+
+## 命令 2: 我自己复核子代理的三条关键纠正（不采信其自述）
+$ grep -n "occupation_class=.待定." backend/routers/positions.py | wc -l   → 5，且每处都同时置 status=pending
+5
+$ grep -c approved backend/routers/insured.py  → 建人路径硬要求 approved
+6
+结论：我原先报给用户的「复审期间 待定 人员错价」路径不可达，子代理纠正正确。
+
+$ sqlite3 data.db "select occupation_class,count(*) from plan_tiers group by 1"
+4类|1
+$ sqlite3 data.db "select occupation_class,count(*) from insured_people group by 1"
+4类|1
+超5类|1
+结论：开发库已有 超5类 人员但只配了 4类 分档价 —— 分档价部分覆盖 是真实可达且已发生的错价路径。
+
+$ sed -n "371,376p" web/src/views/positions/PositionsView.vue  → 下拉无 待定 选项
+$ sed -n "16p" backend/schemas/position.py                     → Literal 无 待定/3类
+结论：待审岗位 occupation_class=待定 会预填进审核表单，提交即 422 —— 管理员不动下拉就审不过。确认是今天的线上缺陷。
+
+$ alembic heads  → 实际 a3c7e1b9d402；knowledge/registry/db.md 第7行仍写 e5f8a1c3d7b2
+结论：registry/db.md 事实过期，确认。

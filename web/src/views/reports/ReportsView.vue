@@ -173,7 +173,9 @@ async function exportPremiumDetails() {
           <template #default="{ row }"><div>{{ row.enterprise_name }}</div><small class="muted">业务员 {{ row.agent_name || '未分配' }}</small></template>
         </el-table-column>
         <el-table-column label="实际用工单位 / 岗位" min-width="180">
-          <template #default="{ row }"><div>{{ row.actual_employer_name || '—' }}</div><small class="muted">{{ row.position_name }} · {{ row.occupation_class }}</small></template>
+          <!-- 定价异常：这一行的金额是回落到基准价后的数字，可能远低于应收。必须标红，
+               否则它和正常行长得一模一样——宽松档被允许回落的唯一对价就是这个标记。 -->
+          <template #default="{ row }"><div>{{ row.actual_employer_name || '—' }}</div><small class="muted">{{ row.position_name }} · {{ row.occupation_class }}</small><small v-if="row.pricing_error" class="pricing-error">{{ row.pricing_error }}</small></template>
         </el-table-column>
         <el-table-column label="保险方案 / 保单" min-width="190">
           <template #default="{ row }"><div>{{ row.insurer }} · {{ row.plan_name }}</div><small class="muted">{{ row.policy_no }}</small></template>
@@ -194,6 +196,12 @@ async function exportPremiumDetails() {
 </template>
 
 <style scoped>
+.pricing-error {
+  display: block;
+  color: var(--el-color-danger);
+  line-height: 1.3;
+}
+
 .reports-view {
   display: grid;
   gap: 18px;

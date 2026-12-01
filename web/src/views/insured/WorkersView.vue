@@ -352,7 +352,12 @@ function exportCsv() {
           </template>
         </el-table-column>
         <el-table-column label="岗位/类别" min-width="120">
-          <template #default="{ row }">{{ row.position_name || row.occupation }} · {{ row.occupation_class }}</template>
+          <template #default="{ row }">
+            <div>{{ row.position_name || row.occupation }} · {{ row.occupation_class }}</div>
+            <!-- 定价异常：后端算不出分档价时价格回落到了基准价。必须显式标红，
+                 否则这一行看起来和正常行一模一样——这正是这次要修的那个洞。 -->
+            <small v-if="row.pricing_error" class="pricing-error">{{ row.pricing_error }}</small>
+          </template>
         </el-table-column>
         <el-table-column label="保险方案/保单" min-width="150">
           <template #default="{ row }">
@@ -457,6 +462,11 @@ function exportCsv() {
 </template>
 
 <style scoped>
+.pricing-error {
+  display: block;
+  color: var(--el-color-danger);
+  line-height: 1.3;
+}
 .workers-view {
   display: grid;
   gap: 18px;

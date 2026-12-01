@@ -14,6 +14,7 @@ import TablePagination from '@/components/TablePagination.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { formatDateTime } from '@/utils/format'
 import { isValidIdNumber } from '@/utils/idNumber'
+import { OCCUPATION_CLASSES, PENDING_OCCUPATION_CLASS, type OccupationClass } from '@/utils/occupation'
 import WorkUnitsPanel from '@/views/enterprises/WorkUnitsPanel.vue'
 
 const auth = useAuthStore()
@@ -26,7 +27,6 @@ const plans = ref<InsurancePlan[]>([])
 const search = ref('')
 const employerFilter = ref<number | null>(null)
 const classFilter = ref('')
-const OCCUPATION_CLASSES = ['1-3类', '4类', '5类', '超5类']
 const workUnitsVisible = ref(false)
 
 async function load() {
@@ -164,15 +164,19 @@ async function removeVideo(video: PositionVideo) {
 // ---- review (admin) ----
 const reviewVisible = ref(false)
 const reviewTarget = ref<WorkPosition | null>(null)
-const reviewForm = reactive({ status: 'approved' as 'approved' | 'rejected' | 'supplement', occupation_class: '3类', plan_id: null as number | null, review_note: '' })
+// 默认空：审核人必须自己选一次。旧默认值是一个压根不存在的等级，不动下拉直接
+// 提交会被后端 422 拒掉（看起来像系统坏了），选中它提交则静默按基准价定价。
+const reviewForm = reactive({ status: 'approved' as 'approved' | 'rejected' | 'supplement', occupation_class: '' as '' | OccupationClass, plan_id: null as number | null, review_note: '' })
 function openReview(item: WorkPosition) {
   reviewTarget.value = item
-  Object.assign(reviewForm, { status: 'approved', occupation_class: item.occupation_class || '3类', plan_id: item.plan_id, review_note: '' })
+  const current = item.occupation_class
+  Object.assign(reviewForm, { status: 'approved', occupation_class: current && current !== PENDING_OCCUPATION_CLASS ? current : '', plan_id: item.plan_id, review_note: '' })
   reviewVisible.value = true
 }
 async function submitReview() {
   if (!reviewTarget.value) return
   if (reviewForm.status === 'approved' && !reviewTarget.value.video_count) { ElMessage.error('岗位视频上传后才能审核通过'); return }
+  if (reviewForm.status === 'approved' && !reviewForm.occupation_class) { ElMessage.error('请选择职业类别'); return }
   if (reviewForm.status !== 'approved' && !reviewForm.review_note) { ElMessage.error('补件或驳回时必须填写审核意见'); return }
   try {
     await positionsApi.reviewPosition(reviewTarget.value.id, {
@@ -367,12 +371,9 @@ function finishQuickInsure() {
             <el-option label="审核驳回" value="rejected" />
           </el-select>
         </el-form-item>
-        <el-form-item label="职业类别">
-          <el-select v-model="reviewForm.occupation_class" :disabled="reviewForm.status !== 'approved'" style="width: 100%">
-            <el-option label="1-3类" value="1-3类" />
-            <el-option label="4类" value="4类" />
-            <el-option label="5类" value="5类" />
-            <el-option label="超5类" value="超5类" />
+        <el-form-item label="职业类别" :required="reviewForm.status === 'approved'">
+          <el-select v-model="reviewForm.occupation_class" :disabled="reviewForm.status !== 'approved'" placeholder="请选择职业类别" style="width: 100%">
+            <el-option v-for="c in OCCUPATION_CLASSES" :key="c" :label="c" :value="c" />
           </el-select>
         </el-form-item>
         <el-form-item label="关联保险方案">

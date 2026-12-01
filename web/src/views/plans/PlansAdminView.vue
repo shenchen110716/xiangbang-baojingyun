@@ -6,6 +6,7 @@ import * as rechargeApi from '@/api/recharge'
 import type { InsurancePlan, PlanTier } from '@/api/types'
 import type { InsurerAccount, InsurerAccountLink } from '@/api/types'
 import { money } from '@/utils/format'
+import { OCCUPATION_CLASSES, PLAN_OCCUPATION_RANGE_OPTIONS, type OccupationClass } from '@/utils/occupation'
 import PageCard from '@/components/PageCard.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import DetailModal from '@/components/DetailModal.vue'
@@ -122,7 +123,7 @@ const { page, pageSize, total: pagedTotal, paged } = usePagedList(filtered)
 // ---- create/edit ----
 const editingId = ref<number | null>(null)
 const form = reactive({
-  insurer: '', insurer_email: '', name: '', occupation_classes: '1-4类', coverage: '',
+  insurer: '', insurer_email: '', name: '', occupation_classes: PLAN_OCCUPATION_RANGE_OPTIONS[0] as string, coverage: '',
   price: 0, commission_rate: 0.18, profit_amount: 0, payment_mode: '企业直投',
   billing_mode: 'monthly' as 'monthly' | 'daily', effective_mode: 'next_day' as 'next_day' | 'immediate',
 })
@@ -141,7 +142,7 @@ function resetForm() {
   imageFile.value = null
   editingHasImage.value = false
   if (imageInput.value) imageInput.value.value = ''
-  Object.assign(form, { insurer: '', insurer_email: '', name: '', occupation_classes: '1-4类', coverage: '', price: 0, commission_rate: 0.18, profit_amount: 0, payment_mode: '企业直投', billing_mode: 'monthly', effective_mode: 'next_day' })
+  Object.assign(form, { insurer: '', insurer_email: '', name: '', occupation_classes: PLAN_OCCUPATION_RANGE_OPTIONS[0], coverage: '', price: 0, commission_rate: 0.18, profit_amount: 0, payment_mode: '企业直投', billing_mode: 'monthly', effective_mode: 'next_day' })
 }
 function editPlan(item: InsurancePlan) {
   editingId.value = item.id
@@ -232,19 +233,44 @@ function openDetail(item: InsurancePlan) {
 const tiersVisible = ref(false)
 const tiersTarget = ref<InsurancePlan | null>(null)
 const tiersList = ref<PlanTier[]>([])
-const tierForm = reactive({ occupation_class: '1-3类' as '1-3类' | '4类' | '5类' | '超5类', price: 0, coverage: '' })
+// occupation_class（单数）= 定价键，取值只能来自 utils/occupation.ts；
+// 上面 form.occupation_classes（复数）是保司条款里的展示用区间标签，与定价无关。
+// 待提交的档位是一张可增删的表，而不是一行表单：一个还没分档的产品，若在保人员
+// 分布在多个类别上，后端只接受「把这些类别一起提交」——页面必须做得到这件事。
+interface TierDraft { occupation_class: OccupationClass; price: number; coverage: string }
+const tierDrafts = ref<TierDraft[]>([])
+function nextUncoveredClass(): OccupationClass {
+  const used = new Set([...tiersList.value.map((t) => t.occupation_class), ...tierDrafts.value.map((d) => d.occupation_class)])
+  return (OCCUPATION_CLASSES.find((c) => !used.has(c)) ?? OCCUPATION_CLASSES[0]) as OccupationClass
+}
+function addTierDraft() {
+  tierDrafts.value.push({ occupation_class: nextUncoveredClass(), price: tiersTarget.value?.price ?? 0, coverage: '' })
+}
+function removeTierDraft(index: number) {
+  tierDrafts.value.splice(index, 1)
+}
 async function openTiers(item: InsurancePlan) {
   tiersTarget.value = item
-  Object.assign(tierForm, { occupation_class: '1-3类', price: item.price, coverage: '' })
   tiersVisible.value = true
   tiersList.value = await plansApi.listPlanTiers(item.id)
+  tierDrafts.value = []
+  addTierDraft()
 }
 async function submitTier() {
-  if (!tiersTarget.value || tierForm.price < 0) { ElMessage.error('请输入有效价格'); return }
+  const target = tiersTarget.value
+  if (!target) return
+  const rows = tierDrafts.value
+  if (!rows.length) { ElMessage.error('请先添加至少一档价格'); return }
+  if (rows.some((r) => !(r.price >= 0))) { ElMessage.error('请输入有效价格'); return }
+  const classes = rows.map((r) => r.occupation_class)
+  const dup = classes.find((c, i) => classes.indexOf(c) !== i)
+  if (dup) { ElMessage.error(`「${dup}」在本次提交里重复，请合并为一行`); return }
   try {
-    await plansApi.createPlanTier({ plan_id: tiersTarget.value.id, occupation_class: tierForm.occupation_class, price: tierForm.price, coverage: tierForm.coverage })
-    ElMessage.success('类别价格已保存，将作为该类别最新生效价格')
-    tiersList.value = await plansApi.listPlanTiers(tiersTarget.value.id)
+    await plansApi.createPlanTiers(rows.map((r) => ({ plan_id: target.id, ...r })))
+    ElMessage.success(`已保存 ${rows.length} 档价格，将作为对应类别最新生效价格`)
+    tiersList.value = await plansApi.listPlanTiers(target.id)
+    tierDrafts.value = []
+    addTierDraft()
   } catch (e) {
     ElMessage.error((e as Error).message)
   }
@@ -258,12 +284,9 @@ async function submitTier() {
         <el-form-item label="保险公司名称" required><el-input v-model="form.insurer" placeholder="如：平安财险" /></el-form-item>
         <el-form-item label="保司收件邮箱"><el-input v-model="form.insurer_email" placeholder="underwriting@example.com" /></el-form-item>
         <el-form-item label="保险方案名称" required><el-input v-model="form.name" placeholder="如：团体意外险·标准版" /></el-form-item>
-        <el-form-item label="适用职业类别">
+        <el-form-item label="适用职业类别（展示用区间）">
           <el-select v-model="form.occupation_classes" style="width: 100%">
-            <el-option label="1-4类" value="1-4类" />
-            <el-option label="1-3类" value="1-3类" />
-            <el-option label="1-6类" value="1-6类" />
-            <el-option label="指定岗位核保" value="指定岗位核保" />
+            <el-option v-for="r in PLAN_OCCUPATION_RANGE_OPTIONS" :key="r" :label="r" :value="r" />
           </el-select>
         </el-form-item>
         <el-form-item label="保障范围与额度" required class="wide"><el-input v-model="form.coverage" type="textarea" :rows="2" placeholder="如：意外身故/伤残50万，意外医疗5万" /></el-form-item>
@@ -439,29 +462,37 @@ async function submitTier() {
       </template>
     </DetailModal>
 
-    <el-dialog v-model="tiersVisible" title="职业类别分档定价" width="560px">
+    <el-dialog v-model="tiersVisible" title="职业类别分档定价" width="680px">
       <p class="tier-hint">同一类别可录入多条记录，系统按创建时间取该类别最新一条生效价格用于该类别人员的定价计算；未单独设置的类别使用方案默认原价。</p>
       <el-table :data="tiersList" size="small" style="margin-bottom: 16px">
-        <el-table-column prop="occupation_class" label="职业类别" width="100" />
+        <el-table-column prop="occupation_class" label="定价职业类别" width="110" />
         <el-table-column label="价格" width="100"><template #default="{ row }">{{ money(row.price) }}</template></el-table-column>
         <el-table-column prop="coverage" label="备注/保障范围" />
         <el-table-column label="状态" width="80"><template #default="{ row }"><el-tag size="small" :type="row.status === 'active' ? 'success' : 'info'">{{ row.status === 'active' ? '生效' : '停用' }}</el-tag></template></el-table-column>
       </el-table>
-      <el-form :model="tierForm" label-width="90px">
-        <el-form-item label="职业类别">
-          <el-select v-model="tierForm.occupation_class" style="width: 100%">
-            <el-option label="1-3类" value="1-3类" />
-            <el-option label="4类" value="4类" />
-            <el-option label="5类" value="5类" />
-            <el-option label="超5类" value="超5类" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="价格"><el-input-number v-model="tierForm.price" :min="0" :step="1" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="tierForm.coverage" placeholder="选填" /></el-form-item>
-      </el-form>
+      <p class="tier-hint">本次新增（可一次提交多档）：产品从「不分档」改为分档时，在保人员涉及的类别需要一起配齐，否则接口会拒绝并告诉你还缺哪些类别。</p>
+      <el-table :data="tierDrafts" size="small" style="margin-bottom: 12px">
+        <el-table-column label="定价职业类别" width="140">
+          <template #default="{ row }">
+            <el-select v-model="row.occupation_class" size="small" style="width: 100%">
+              <el-option v-for="c in OCCUPATION_CLASSES" :key="c" :label="c" :value="c" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="价格" width="150">
+          <template #default="{ row }"><el-input-number v-model="row.price" :min="0" :step="1" size="small" controls-position="right" style="width: 100%" /></template>
+        </el-table-column>
+        <el-table-column label="备注">
+          <template #default="{ row }"><el-input v-model="row.coverage" size="small" placeholder="选填" /></template>
+        </el-table-column>
+        <el-table-column label="" width="56">
+          <template #default="{ $index }"><el-button link type="danger" size="small" @click="removeTierDraft($index)">移除</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-button link type="primary" size="small" @click="addTierDraft">+ 再加一档</el-button>
       <template #footer>
         <el-button @click="tiersVisible = false">关闭</el-button>
-        <el-button type="primary" @click="submitTier">新增类别价格</el-button>
+        <el-button type="primary" @click="submitTier">提交本次新增（{{ tierDrafts.length }} 档）</el-button>
       </template>
     </el-dialog>
   </div>

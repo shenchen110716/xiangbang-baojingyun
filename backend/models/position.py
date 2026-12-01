@@ -1,20 +1,30 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
+from ..core.occupation import PENDING_OCCUPATION_CLASS, occupation_class_check
 
 
 class WorkPosition(Base):
     __tablename__ = "work_positions"
+    # 职业等级是定价键：库层拦住非法值，别让它流到定价时才炸（见 core/occupation.py）。
+    # 约束文本与 Alembic 迁移共用同一个生成器，保证 create_all 与迁移建出同一条约束。
+    __table_args__ = (
+        CheckConstraint(
+            occupation_class_check("occupation_class", allow_pending=True),
+            name="ck_work_positions_occupation_class",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     enterprise_id: Mapped[int] = mapped_column(ForeignKey("enterprises.id"))
     actual_employer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("actual_employers.id"), nullable=True)
     actual_employer: Mapped[str] = mapped_column(String(160), default="")
     name: Mapped[str] = mapped_column(String(100))
-    occupation_class: Mapped[str] = mapped_column(String(30), default="待定")
+    # 新岗位一律未定级：等级由保司/平台在审核时给定，定价前必须收敛到四档之一。
+    occupation_class: Mapped[str] = mapped_column(String(30), default=PENDING_OCCUPATION_CLASS)
     plan_id: Mapped[Optional[int]] = mapped_column(ForeignKey("insurance_plans.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="pending")
     created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)

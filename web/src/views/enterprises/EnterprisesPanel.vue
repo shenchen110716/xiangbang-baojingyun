@@ -203,9 +203,17 @@ async function approveEnterprise(item: Enterprise) {
         </el-table-column>
         <el-table-column label="保费可用余额" width="135">
           <template #default="{ row }">
-            <div>{{ money(row.premium_balance_total) }}</div>
-            <div class="muted">充值 {{ money(row.premium_recharged ?? row.premium_balance_total) }}</div>
-            <div class="muted">销售保费 {{ money(row.premium_consumed ?? 0) }}</div>
+            <!-- 定价异常：这家企业有人定不出价，三个金额后端给的是 null（不可知）。
+                 绝不能走 money()——money(null) 显示 ¥0.00，会被当成真实余额。 -->
+            <template v-if="row.pricing_error">
+              <div class="pricing-error">金额不可用</div>
+              <small class="pricing-error">{{ row.pricing_error }}</small>
+            </template>
+            <template v-else>
+              <div>{{ money(row.premium_balance_total) }}</div>
+              <div class="muted">充值 {{ money(row.premium_recharged ?? row.premium_balance_total) }}</div>
+              <div class="muted">销售保费 {{ money(row.premium_consumed ?? 0) }}</div>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="服务费可用余额" width="135">
@@ -315,6 +323,12 @@ async function approveEnterprise(item: Enterprise) {
 </template>
 
 <style scoped>
+.pricing-error {
+  display: block;
+  color: var(--el-color-danger);
+  line-height: 1.3;
+}
+
 .enterprises-panel {
   display: grid;
   gap: 18px;

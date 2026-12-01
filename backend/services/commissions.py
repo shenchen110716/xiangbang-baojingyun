@@ -1,13 +1,14 @@
 import json
 from datetime import date, datetime
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.business_time import business_now
 from ..models import AgentCommission, Enterprise, InsurancePlan, InsuredPerson, Policy, PolicyMember, User, WorkPosition
 from .accruals import billable_date_range, period_amount
-from .pricing import plan_price_for_class, pricing_snapshot
+from .pricing import plan_price_for_class, pricing_snapshot, pricing_subject_for_person
 from .serialization import amount, serialize
 
 
@@ -37,7 +38,12 @@ def commission_accrual(session: Session, item: AgentCommission, as_of: date | No
             snapshot = {}
         if "total_commission_amount" not in snapshot or "agent_commission_amount" not in snapshot:
             person = session.get(InsuredPerson, member.person_id)
-            snapshot = pricing_snapshot(plan, item, plan_price_for_class(session, plan, person.occupation_class if person else ""))
+            if person is None:
+                # 既没有冻结快照、参保人记录也已不存在——无从得知这段保障期该按几类计佣。
+                # 这里是钱：宁可当场报错让人查清，也不拿基准价兜一个看起来正常的数字。
+                raise HTTPException(409, f"无法计算佣金：保障期间（PolicyMember {member.id}）对应的参保人记录已不存在，且没有冻结的费率快照，请先核对该保障期间")
+            snapshot = pricing_snapshot(plan, item, plan_price_for_class(
+                session, plan, person.occupation_class, subject=pricing_subject_for_person(person)))
         start, end = billable
         total_commission += period_amount(float(snapshot.get("total_commission_amount", 0)), plan.billing_mode, start, end)
         agent_commission += period_amount(float(snapshot.get("agent_commission_amount", 0)), plan.billing_mode, start, end)

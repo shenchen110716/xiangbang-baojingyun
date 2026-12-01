@@ -62,7 +62,9 @@ def test_settlement_total_cumulative_premium_reflects_real_headcount():
         # Policy.premium 故意留 0，模拟真实数据里这一列没被填过的情况。
         policy = Policy(policy_no="POL-ZERO-PREMIUM", enterprise_id=enterprise.id, plan_id=plan.id, premium=0, status="active")
         s.add(policy); s.flush()
-        person = InsuredPerson(enterprise_id=enterprise.id, name="非零保费甲", id_number="340123199001019993", status="active", policy_id=policy.id)
+        # 在保人员必须有可定价的职业类别，否则保司结算口径按
+        # occupation-class-unification 的严格档直接 409（而不是静默按底价算）。
+        person = InsuredPerson(enterprise_id=enterprise.id, name="非零保费甲", id_number="340123199001019993", status="active", policy_id=policy.id, occupation_class="1-3类")
         s.add(person); s.flush()
         s.add(PolicyMember(policy_id=policy.id, person_id=person.id, status="active"))
         user = User(username="cumulative_premium_insurer", password_hash=pwd.hash("test1234"), name="保司账号", role="insurer", insurer_id=insurer.id)
@@ -93,7 +95,7 @@ def test_settlement_cumulative_includes_already_stopped_people():
         enterprise = Enterprise(name="停保累计测试企业"); s.add(enterprise); s.flush()
         policy = Policy(policy_no="POL-STOPPED-CUMULATIVE", enterprise_id=enterprise.id, plan_id=plan.id, premium=0, status="active")
         s.add(policy); s.flush()
-        person = InsuredPerson(enterprise_id=enterprise.id, name="已停保甲", id_number="340123199001019994", status="stopped", policy_id=None)
+        person = InsuredPerson(enterprise_id=enterprise.id, name="已停保甲", id_number="340123199001019994", occupation_class="1-3类", status="stopped", policy_id=None)
         s.add(person); s.flush()
         # 生效日必须明确早于停保日，且不能用"本月 1 号"——每月 1 号跑这个测试时
         # 本月 1 号就是今天，而 terminated=昨天 落在上个月，区间直接倒挂
@@ -130,8 +132,8 @@ def test_monthly_premium_summary_detail_export_scoped():
         policy_a = Policy(policy_no="POL-MONTHLY-A", enterprise_id=enterprise.id, plan_id=plan_a.id, premium=100, status="active")
         policy_b = Policy(policy_no="POL-MONTHLY-B", enterprise_id=enterprise.id, plan_id=plan_b.id, premium=200, status="active")
         s.add(policy_a); s.add(policy_b); s.flush()
-        person_a = InsuredPerson(enterprise_id=enterprise.id, name="月度甲", id_number="340123199001019991", status="active", policy_id=policy_a.id)
-        person_b = InsuredPerson(enterprise_id=enterprise.id, name="月度乙", id_number="340123199001019992", status="active", policy_id=policy_b.id)
+        person_a = InsuredPerson(enterprise_id=enterprise.id, name="月度甲", id_number="340123199001019991", occupation_class="1-3类", status="active", policy_id=policy_a.id)
+        person_b = InsuredPerson(enterprise_id=enterprise.id, name="月度乙", id_number="340123199001019992", occupation_class="1-3类", status="active", policy_id=policy_b.id)
         s.add(person_a); s.add(person_b); s.flush()
         today = business_today()
         month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
@@ -201,7 +203,7 @@ def test_monthly_premium_rows_filter_zero_amount():
         enterprise = Enterprise(name="零保费过滤测试企业"); s.add(enterprise); s.flush()
         policy = Policy(policy_no="POL-ZERO-ROW", enterprise_id=enterprise.id, plan_id=plan.id, premium=0, status="active")
         s.add(policy); s.flush()
-        person = InsuredPerson(enterprise_id=enterprise.id, name="零保费甲", id_number="340123199001019995", status="active", policy_id=policy.id)
+        person = InsuredPerson(enterprise_id=enterprise.id, name="零保费甲", id_number="340123199001019995", occupation_class="1-3类", status="active", policy_id=policy.id)
         s.add(person); s.flush()
         today = business_today()
         month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
@@ -248,7 +250,7 @@ def test_settlement_mark_unmark_roundtrip():
         enterprise = Enterprise(name="结算标记测试企业"); s.add(enterprise); s.flush()
         policy = Policy(policy_no="POL-SETTLE-MARK", enterprise_id=enterprise.id, plan_id=plan.id, premium=0, status="active")
         s.add(policy); s.flush()
-        person = InsuredPerson(enterprise_id=enterprise.id, name="结算标记甲", id_number="340123199001019997", status="active", policy_id=policy.id)
+        person = InsuredPerson(enterprise_id=enterprise.id, name="结算标记甲", id_number="340123199001019997", occupation_class="1-3类", status="active", policy_id=policy.id)
         s.add(person); s.flush()
         month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
         s.add(PolicyMember(policy_id=policy.id, person_id=person.id, effective_at=month_start, status="active"))

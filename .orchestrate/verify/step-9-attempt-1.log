@@ -1,50 +1,133 @@
-=== step9 verify 2026-11-22T01:27:19Z ===
---- python3 tests/openapi_compliance_smoke.py ---
-openapi compliance smoke passed
-exit=0
---- python3 tests/openapi_security_smoke.py ---
-openapi security smoke passed
-exit=0
---- python3 tests/openapi_foundation_smoke.py ---
-openapi foundation smoke passed
-exit=0
---- python3 tests/openapi_readonly_smoke.py ---
-openapi readonly smoke passed
-exit=0
---- python3 tests/openapi_write_smoke.py ---
-openapi write smoke passed
-exit=0
---- python3 tests/system_smoke.py ---
-system smoke: ok
-exit=0
---- python3 tests/security_smoke.py ---
-security smoke: ok
-exit=0
---- python3 tests/participation_lock_smoke.py ---
-participation lock smoke: ok
-exit=0
---- python3 tests/recharge_smoke.py ---
-recharge smoke: ok
-exit=0
---- python3 tests/enroll_payment_test.py ---
-enroll payment test: PASS
-exit=0
---- python3 tests/insured_draft_enroll_test.py ---
-insured draft enroll test: PASS
-exit=0
---- python3 tests/id_number_test.py ---
-id_number tests passed
-exit=0
---- python3 tests/insured_cross_enterprise_uniqueness_test.py ---
-insured cross-enterprise uniqueness test: PASS
-exit=0
---- compileall ---
-exit=0
---- git diff --check ---
-exit=0
---- alembic heads ---
-e5f8a1c3d7b2 (head)
-exit=0
---- npm run build ---
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-exit=0
+# step 9 · smoke-test · 职业等级统一
+# 日期 2026-12-02
+# 被测对象：真实运行的应用（uvicorn backend.app:app @ 127.0.0.1:18731），
+#   DATABASE_URL=sqlite:////tmp/occ-smoke/smoke.db（一次性冒烟库，不含任何真实数据，
+#   生产库全程未被触碰）。全部流程从应用外部驱动：真实浏览器（Playwright）+ 真实 HTTP。
+# 判定：PASSED（11 条流程全部按预期，含 6 条拦截、5 条放行/可见性）
+
+================================================================================
+一、浏览器流程（Playwright，截图存蓝图根 blueprints/xiangwuyou/）
+================================================================================
+
+flow 1 · 分档价覆盖闸门在真实浏览器里会拦人，且文案可照着做
+  路径：/insurers → 某产品「类别价格」→ 只提交 1-3类
+  结果：被拦，页面红字为
+    产品「零分档雇主责任险」当前按基准价不分档承保，只配一部分档会让在保人员定不出价。
+    缺少生效分档价的类别：5类（1 人）。请把这些类别的分档价和本次这档一起提交
+    （新增类别价格支持一次提交多行）
+  证据：blueprints/xiangwuyou/shot-plans-admin.png, blueprints/xiangwuyou/smoke-tier-gate-409.png
+  判定：PASS
+
+flow 2 · 闸门算的是并集，不是行数
+  路径：同上，一次提交 1-3类 + 4类（未覆盖的是 5类）
+  结果：仍被拦，文案仍然点名 5类（1 人）——证明闸门按「本次新增的全部类别」求并集后
+        与在保人员的类别集合做差，不是「提交了 N 行就放行」
+  判定：PASS
+
+flow 3 · 下拉只剩唯一词表，待定 不在其中
+  路径：类别价格弹窗的职业类别下拉
+  结果：选项恰为 1-3类 / 4类 / 5类 / 超5类，无 待定
+  判定：PASS
+
+flow 4 · 整批提交成功，且被拦下的两次没留残留
+  路径：把第 2 行改成 5类，提交 2 档
+  结果：页面提示「已保存 2 档价格，将作为对应类别最新生效价格」
+        DB：plan_tiers = [(1,1,'1-3类',30.0,'active'), (2,1,'5类',30.0,'active')]
+        —— 没有 4类 的孤行，闸门拒绝的两次提交一行都没落库（整事务原子性）
+  证据：blueprints/xiangwuyou/smoke-tier-batch-saved.png
+  判定：PASS
+
+flow 5 · 一个人定不出价只打死他那一行，整页不再 409
+  路径：/report
+  结果：未定类工人 所在行红字报定价异常，其余行照常出数
+  判定：PASS
+
+================================================================================
+二、HTTP 流程（/tmp/occ-smoke/probe_m3.py、probe_rest.py、probe_rest2.py）
+================================================================================
+
+flow 6 · 定价异常文案按看的人分级（M3），真实 HTTP 验证
+  $ python3 /tmp/occ-smoke/probe_m3.py
+  ########## 企业账号·未绑企业 (smoke_unbound) login -> 200
+    GET /api/enterprises -> 200
+      id=2 '冒烟建筑公司' balance=None err='该单位存在定价异常，账务数字暂不可用，请联系平台处理'
+      id=1 '演示参保单位' balance=0.0 err=''
+    GET /api/billing -> 200
+      rows=3
+      '冒烟建筑公司' '保费账户（定价异常）' err='该单位存在定价异常，账务数字暂不可用，请联系平台处理' balance=None
+  ########## 总后台 (admin) login -> 200
+    GET /api/enterprises -> 200
+      id=2 '冒烟建筑公司' balance=None err='参保人「未定类工人」(id=3)：职业类别未确定（当前值：待定），无法按分档价定价，请先完成岗位定类'
+      id=1 '演示参保单位' balance=0.0 err=''
+    GET /api/billing -> 200
+      rows=3
+      '冒烟建筑公司' '保费账户（定价异常）' err='参保人「未定类工人」(id=3)：职业类别未确定（当前值：待定），无法按分档价定价，请先完成岗位定类'
+  判定：PASS —— 总后台拿到点名到人的全文，够不到这家单位的账号只拿到通用文案（无姓名、无 id）
+
+flow 6b · 可达性修正（复审 M3 的前提是错的）
+  复审说「业务员/保司登录后拿到的是全部企业的行」。真实 HTTP 否证了这一点：
+    salesperson /api/enterprises -> 403 {"detail": "业务员账号仅可访问业务员工作台相关接口"}
+    salesperson /api/billing     -> 403 {"detail": "业务员账号仅可访问业务员工作台相关接口"}
+  原因：backend/core/security.py:61-62 在 current_user 里用全局白名单把 salesperson 和
+  insurer 挡在这两个接口之外（SALESPERSON_ALLOWED_PATHS / INSURER_ALLOWED_PATHS 都不含
+  /api/enterprises、/api/billing）。我自己为 M3 写的回归测试是直接调函数的，绕过了这道门。
+  真正可达的那条路是 flow 6 里验的那个：两个接口的收窄条件都是
+  `if user.role == "enterprise" and user.enterprise_id`，所以**企业角色但 enterprise_id 为空**
+  的账号会看到全部企业的行。这是既有的 scoping 行为（本次没改它），而本次新加的姓名文案
+  确实会顺着它漏出去——pricing_error_for_viewer 把这条堵住了，上面已验。
+  判定：PASS（修正后的 M3 结论已验证；文档同步更正）
+
+flow 7 · 当月保费预览带出定价异常
+  $ GET /api/invoices/monthly-summary?enterprise_id=2  (admin)
+  -> 200 {"month": "2026-12", "premium": {"amount": 2.91, "invoiced": false,
+     "pricing_errors": ["保单SMOKE-PEND-01：未定类工人：职业类别未确定（当前值：待定），无法按分档价定价，请先完成岗位定类"]},
+     "usage": {"amount": 0.3, "invoiced": false}}
+  判定：PASS —— 金额照出但同时带出异常清单，前端据此禁用「申请发票」
+
+flow 8 · 定价异常的单位申请保费发票被 409 拦下
+  $ POST /api/invoices {"enterprise_id":2,"account":"premium","amount":100.0,...}
+  -> 409 {"detail": "当月保费存在定价异常，开票金额不可信，请先完成定类/补齐分档价后再申请：
+     保单SMOKE-PEND-01：未定类工人：职业类别未确定（当前值：待定），无法按分档价定价，请先完成岗位定类"}
+  判定：PASS
+
+flow 9 · 同一单位申请平台使用费发票不受牵连
+  $ POST /api/invoices {"enterprise_id":2,"account":"usage","amount":1.0,...}
+  -> 200 {"id": 1, "account": "usage", "amount": 1.0, "status": "pending", ...}
+  判定：PASS —— 保费侧的定价异常没有误伤使用费侧（L2 的分离在外部也成立）
+
+flow 10 · 定类闸门：把岗位定成不可定价的档位会被 400 拦下
+  $ PATCH /api/positions/3/review {"occupation_class":"4类","status":"approved","plan_id":1}
+    （plan 1 只有 1-3类 和 5类 的生效分档价）
+  -> 400 {"detail": "无法完成定类：缺少分档价格：产品「零分档雇主责任险」未配置「4类」的生效分档价，请先补齐该档价格"}
+  $ PATCH /api/positions/3/review {"occupation_class":"1-3类","status":"approved","plan_id":1}
+  -> 200 {"occupation_class": "1-3类", "status": "approved", ...}
+  $ PATCH /api/positions/3/review {"occupation_class":"待定", ...}
+  -> 422 {"loc": ["body","occupation_class"], "msg": "Input should be '1-3类', '4类', '5类' or '超5类'"}
+  判定：PASS —— 不可定价的组合在定类这一步就被拦；待定 在 schema 枚举层就进不来
+
+flow 11 · 换岗守卫（H2）：在保人员换到不可定价的岗位被 400 拦下，且不落库
+  前置：直接在冒烟库插一条「闸门上线前就存在」的 4类 岗位（plan 1 无 4类 分档价），
+        这正是 H2 要防的历史状态。person 3 在保于 policy SMOKE-PEND-01 (plan 1, active)。
+  $ PATCH /api/insured/3 {"position_id":4}
+  -> 400 {"detail": "无法把「未定类工人」改为「4类」：缺少分档价格：产品「零分档雇主责任险」未配置「4类」的生效分档价，请先补齐该档价格"}
+     DB 未被改动: [('待定', 3)]
+  $ PATCH /api/insured/3 {"position_id":2}      # 5类，有生效分档价
+  -> 200 {"occupation_class": "5类", "position_id": 2, ...}
+     DB: [('5类', 2)]
+  判定：PASS —— 拦截不留副作用，放行真正落库
+
+flow 11b · 闭环：定类补齐后整家单位的账务恢复
+  $ GET /api/enterprises (admin)
+    id=2 '冒烟建筑公司' balance=4988.09 err=''
+    id=1 '演示参保单位' balance=0.0 err=''
+  判定：PASS —— 之前因为一个 待定 人员而 balance=None 的单位，在那个人定类后数字自己回来了。
+        这条是整个 run 的意图闭环：待定 不再静默穿过定价，而是以可修的报错挡住，修完即恢复。
+
+================================================================================
+结论
+================================================================================
+verdict: passed
+flows: 11 条（5 浏览器 + 6 HTTP，含 6 条拦截 / 5 条放行与可见性）
+拦截类全部给出可照着做的中文文案（点名产品、点名类别、点名人）
+副作用：被拦下的写入一行都没落库（flow 4、flow 11 分别从 DB 核对）
+附带发现（已写入交接文档）：复审 M3 的可达性前提有误，见 flow 6b

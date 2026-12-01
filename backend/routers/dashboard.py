@@ -7,7 +7,7 @@ from ..core.db import db
 from ..core.rbac import require_role
 from ..core.security import current_user
 from ..models import Claim, Enterprise, InsurancePlan, InsuredPerson, PendingTermination, Policy, PolicyMember, User, WorkPosition
-from ..services import allowed_employer_ids, amount, effective_person_status, policy_dict, premium_account_view, premium_accounts_for_enterprise, pricing_snapshot, scan_premium_shortfalls, strip_internal_pricing, usage_account_view, usage_person_days
+from ..services import allowed_employer_ids, amount, effective_person_status, policy_dict, premium_account_view_or_error, premium_accounts_for_enterprise, pricing_snapshot, scan_premium_shortfalls, strip_internal_pricing, usage_account_view, usage_person_days
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -35,6 +35,9 @@ def dashboard(user: User = Depends(current_user), session: Session = Depends(db)
 
     alerts=[]
     premium_agg: dict[int, dict] = {}
+    # 定价异常的企业不参与保费账户汇总（汇总里掺一个猜出来的数字比缺这一家更糟），
+    # 但异常本身必须随返回体上浮，否则这家企业就从总览里无声消失了。
+    premium_pricing_errors: list[str] = []
     usage_recharged_total = usage_consumed_total = usage_available_total = usage_daily_total = 0.0
     usage_active_people_total = 0
     for ent in enterprises:
@@ -44,7 +47,9 @@ def dashboard(user: User = Depends(current_user), session: Session = Depends(db)
         usage_recharged_total+=uview['recharged']; usage_consumed_total+=uview['consumed']; usage_available_total+=uview['available']
         usage_daily_total+=daily_usage; usage_active_people_total+=uview['active_people']
         active_policies=list(session.scalars(select(Policy).where(Policy.enterprise_id==ent.id,Policy.status=='active')))
-        for row in premium_account_view(session, ent):
+        account_rows,pricing_error=premium_account_view_or_error(session, ent)
+        if pricing_error: premium_pricing_errors.append(f'{ent.name}：{pricing_error}')
+        for row in account_rows:
             insurer_set = set(row["insurers"])
             daily_premium = 0.0
             for p in active_policies:
@@ -83,7 +88,7 @@ def dashboard(user: User = Depends(current_user), session: Session = Depends(db)
         usage_daily_rate = float(enterprises[0].usage_fee_daily or 0.1)
     else:
         usage_daily_rate = 0.0
-    return {"portal": "enterprise" if user.role == "enterprise" else "admin", "enterprises": len(enterprises), "people": len(people), "active_people":len(active_people), "active_policies": policy_query.count(), "pending_enterprises": session.query(Enterprise).filter(Enterprise.status == "pending").count() if not enterprise_filter else 0, "pending_people": len([x for x in people if x.status == "pending"]), "claims_open": claim_query.count(), "premium_accounts": list(premium_agg.values()), "usage_balance": 0 if project_scoped else amount(usage_available_total), "usage_recharged": 0 if project_scoped else amount(usage_recharged_total), "usage_consumed": 0 if project_scoped else amount(usage_consumed_total), "usage_available": 0 if project_scoped else amount(usage_available_total), "daily_rate": 0 if project_scoped else round(usage_daily_rate, 4), "balance_alerts": alerts, "pending_terminations_count": session.query(PendingTermination).filter(PendingTermination.status == "pending").count() if user.role == "admin" else 0}
+    return {"portal": "enterprise" if user.role == "enterprise" else "admin", "enterprises": len(enterprises), "people": len(people), "active_people":len(active_people), "active_policies": policy_query.count(), "pending_enterprises": session.query(Enterprise).filter(Enterprise.status == "pending").count() if not enterprise_filter else 0, "pending_people": len([x for x in people if x.status == "pending"]), "claims_open": claim_query.count(), "premium_accounts": list(premium_agg.values()), "usage_balance": 0 if project_scoped else amount(usage_available_total), "usage_recharged": 0 if project_scoped else amount(usage_recharged_total), "usage_consumed": 0 if project_scoped else amount(usage_consumed_total), "usage_available": 0 if project_scoped else amount(usage_available_total), "daily_rate": 0 if project_scoped else round(usage_daily_rate, 4), "premium_pricing_errors": premium_pricing_errors, "balance_alerts": alerts, "pending_terminations_count": session.query(PendingTermination).filter(PendingTermination.status == "pending").count() if user.role == "admin" else 0}
 
 @router.get("/screen/products", dependencies=[Depends(require_role("admin", "enterprise", detail="业务员请在业务员门户查看本人数据"))])
 def screen_products(user: User = Depends(current_user), session: Session = Depends(db)):

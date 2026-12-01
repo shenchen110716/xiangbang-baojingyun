@@ -111,6 +111,9 @@ async function openDetail(item: Policy) {
           <template #default="{ row }">
             <div><b>{{ row.policy_no }}</b></div>
             <small class="muted">{{ row.enterprise_name }}</small>
+            <!-- 定价异常：保单保费里有人定不出价、已回落基准价。标在保单号下面，
+                 因为这一列是人找过来的入口（文案里带着是谁）。 -->
+            <small v-if="row.pricing_error" class="pricing-error">{{ row.pricing_error }}</small>
           </template>
         </el-table-column>
         <el-table-column label="保险产品" min-width="140">
@@ -193,6 +196,12 @@ async function openDetail(item: Policy) {
 </template>
 
 <style scoped>
+.pricing-error {
+  display: block;
+  color: var(--el-color-danger);
+  line-height: 1.3;
+}
+
 .policy-list-view {
   display: grid;
   gap: 18px;

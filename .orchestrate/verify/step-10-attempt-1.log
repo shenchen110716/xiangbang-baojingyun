@@ -1,0 +1,32 @@
+# step 10 · release-closeout · 职业等级统一
+# 日期 2026-12-02
+# 问题：用户或 Agent 能做的事、怎么做，变了吗？ → 变了（见 closeout_note）
+# verify 要求：note 里点名的每份记录都出现在 diff 里
+
+$ git -C .. status --short -- CLAUDE.md knowledge/registry/
+（见下方核对）
+
+更新的记录：
+1. ../knowledge/registry/api.yaml   —— 新增 5 条端点记录（registry/api 命名空间）
+   POST /api/plan-tiers（单条/整批 + 覆盖闸门 409）
+   PATCH /api/positions/{id}/review（定类闸门 400）
+   PATCH /api/insured/{id}（换岗闸门 400）
+   GET /api/enterprises | GET /api/billing（逐单位降级 + 文案分级 + 403 可达性）
+   POST /api/invoices | GET /api/invoices/monthly-summary（定价异常不许开票 409）
+   YAML 合法性已验：endpoints 条数 27 → 33
+2. ../knowledge/registry/app.md     —— 测试事实：补 3 个新测试入口、全量回归 74 → 81
+   （2026-12-02 实测 81/81），并把「直接调 router 函数会绕过全局角色白名单」这个
+   本次踩到的坑写进测试模式说明的第 3 条
+3. ../knowledge/registry/db.md      —— 本轮 step 6 已同步（唯一词表、三条 CHECK、
+   单复数易混点、head=b8f3c6d9e41a），本步无需再改，已核对内容为最新
+4. ../CLAUDE.md                     —— 「现状」节原文写着「258 个 Java 文件 / 尚未做
+   代码库测绘」，两点都已过期且会误导下一个 Agent（线上跑的是 Python/FastAPI+Vue，
+   java-backend 是未上线的并行重写；测绘 2026-12-01 已完成）。按实测点数更正，
+   并把下方自相矛盾的「必须先补一次 map-codebase」改成已完成备忘。
+5. Demo/docs/ai-handoffs/occupation-class-unification.md —— 本 run 的规格 + 变更账，
+   step 9 已更正 M3 的可达性前提（复审原文有误，真实 HTTP 否证）
+
+本项目没有独立的 capability catalog（CLAUDE.md 未指定、仓内也没有 llms.txt /
+agents.md / help 页），按 skill 要求：只更新 registry/* 并在此说明，未新造文档体系。
+
+verdict: passed

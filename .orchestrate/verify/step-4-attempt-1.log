@@ -1,0 +1,72 @@
+========================================================================
+阶段 1：空库 → 升到改动前的 head a3c7e1b9d402
+  alembic upgrade a3c7e1b9d402 exit=0
+  PASS  全量迁移链在真实 PostgreSQL 上升到 a3c7e1b9d402
+
+阶段 2：灌入有代表性的脏数据
+  work_positions 9 行 / insured_people 9 行 / plan_tiers 5 行
+  PASS  升级前：三张表都还没有 occupation_class 的 CHECK 约束
+
+阶段 3：upgrade head（规范化 + 加约束）
+  alembic upgrade head exit=0
+  PASS  work_positions 规范化逐行正确（9 种输入，NOT NULL 故无 NULL 用例）
+  PASS  insured_people 规范化逐行正确（9 种输入，NOT NULL 故无 NULL 用例）
+  PASS  plan_tiers '3类'→'1-3类'，其余不动（实得 ['1-3类', '4类', '5类', '超5类', '1-3类']）
+  落库的约束定义：
+    ck_insured_people_occupation_class  CHECK (((occupation_class)::text = ANY ((ARRAY['1-3类'::character varying, '4类'::character varying, '5类'::character varying, '超5类'::character varying, '待定'::character varying])::text[])))
+    ck_plan_tiers_occupation_class  CHECK (((occupation_class)::text = ANY ((ARRAY['1-3类'::character varying, '4类'::character varying, '5类'::character varying, '超5类'::character varying])::text[])))
+    ck_work_positions_occupation_class  CHECK (((occupation_class)::text = ANY ((ARRAY['1-3类'::character varying, '4类'::character varying, '5类'::character varying, '超5类'::character varying, '待定'::character varying])::text[])))
+  PASS  三条 CHECK 约束都已创建
+  PASS  约束命名符合迁移声明
+  PASS  work_positions 允许 待定
+  PASS  insured_people 允许 待定
+  PASS  plan_tiers 不允许 待定（定价表里没有未定级）
+
+阶段 4：约束真的拦得住（活体写入测试）
+  PASS  work_positions 拒写历史值 '3类'
+  PASS  work_positions 拒写展示区间 '1-4类'
+  PASS  work_positions 拒写空串
+  PASS  insured_people 拒写不存在的 '1类'
+  PASS  plan_tiers 拒写 '待定'（关键：定价表不收未定级）
+  PASS  plan_tiers 拒写历史值 '3类'
+  PASS  plan_tiers 仍可写合法档位 '超5类'（约束不是一刀切）
+
+阶段 5：downgrade → 约束应被摘掉（数据规范化按规格不回退）
+  alembic downgrade a3c7e1b9d402 exit=0
+  PASS  downgrade 成功
+  PASS  三条 CHECK 约束已全部摘除
+  PASS  数据规范化不回退（'3类' 未被还原）——与规格 §D7 单向性一致
+
+阶段 6：重放 upgrade head（幂等性/可重跑）
+  alembic upgrade head (replay) exit=0
+  PASS  downgrade 后可再次 upgrade head
+  PASS  重放后三条约束回来了
+
+阶段 7：plan_tiers 有未知等级时，迁移必须中止而不是猜一个档
+  植入一行无法识别的分档价 id=2 occupation_class='1-4类'
+  alembic upgrade head exit=1（期望非 0）
+  PASS  迁移中止，没有静默猜档
+  PASS  报错信息点明原因
+  PASS  报错信息点名问题行 id=2
+  PASS  中止后数据原样回滚，未被部分改写（实得 ['4类', '1-4类']）
+  PASS  中止后没有留下半截约束
+  PASS  中止后版本号仍停在 a3c7e1b9d402，可修数据后重跑
+
+========================================================================
+结论：全部通过  失败 0 项
+
+=== 环境与方法 ===
+数据库：本地 docker 容器 postgres:16 → PostgreSQL 16.16 (aarch64-unknown-linux-gnu)
+        生产为 16.15，同一 minor 系列。连接 postgresql://postgres:verify@127.0.0.1:15432
+        容器名 occ-verify-pg，一次性，不含任何真实数据；本次验证**没有接触生产库**。
+脚本：/tmp/occ_pg_verify.py（7 阶段 26 项断言，退出码 0）
+命令：python3 /tmp/occ_pg_verify.py
+
+=== 过程中发现的两件事（不是缺陷，但要记） ===
+1. 既有安全闸门拦住了首次尝试：backend/core/migrations.py:28 在非本地 SQLite 库上
+   拒绝用开发默认的 ID_ENCRYPTION_KEY 回填身份证 hash/cipher（错误密钥写进去无法自愈）。
+   验证时给了一次性密钥绕过。**部署含义**：生产 alembic upgrade 必须在
+   ID_ENCRYPTION_KEY 已 export 的环境里执行，否则会在 e5f8a1c3d7b2 处中止。
+   生产 systemd 环境已有该变量，但手工跑 upgrade 时容易漏——部署清单里要写死。
+2. 三张表的 occupation_class 在 PG 上都是 NOT NULL，所以迁移里的 `IS NULL` 分支
+   是纯防御代码，本次灌不进 NULL 用例。无害（SQLite 侧历史库可能允许），不改。

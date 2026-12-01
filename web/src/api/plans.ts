@@ -46,6 +46,10 @@ export function listPlanTiers(planId?: number) {
   return client.get<PlanTier[]>('/plan-tiers', { params: planId ? { plan_id: planId } : undefined }).then((r) => r.data)
 }
 
-export function createPlanTier(data: { plan_id: number; occupation_class: string; price: number; coverage?: string }) {
-  return client.post<PlanTier>('/plan-tiers', data).then((r) => r.data)
+export interface PlanTierInput { plan_id: number; occupation_class: string; price: number; coverage?: string }
+
+// 整批提交：后端的覆盖闸门按「本次新增的全部类别」一次性校验，
+// 一个不分档产品若有多个在保类别，逐条提交会被逐条拒掉，只有整批走得通。
+export function createPlanTiers(rows: PlanTierInput[]) {
+  return client.post<PlanTier[]>('/plan-tiers', rows).then((r) => r.data)
 }

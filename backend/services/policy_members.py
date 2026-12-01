@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..core.business_time import as_business_time, business_now
 from ..models import AgentCommission, InsurancePlan, InsuredPerson, Policy, PolicyMember, WorkPosition
-from .pricing import plan_price_for_class, pricing_snapshot
+from .pricing import plan_price_for_class, pricing_snapshot, pricing_subject_for_person
 
 # 参保状态机（story-p2-write AC9）：PATCH /api/insured/{id}/status 允许的
 # (前态, 新态) 组合。same→same 恒放行（幂等重放/界面重复点击不该报错，
@@ -129,7 +129,11 @@ def activate_person_policy(session: Session, person: InsuredPerson, effective_at
         raise HTTPException(400, f"生效时间不能早于上一保障期间的停保时间（{latest.terminated_at.strftime('%Y-%m-%d %H:%M')}）")
     policy = _find_or_create_policy(session, person.enterprise_id, plan.id)
     relation = session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id == person.enterprise_id, AgentCommission.plan_id == plan.id, AgentCommission.status == "active").order_by(AgentCommission.id.desc()))
-    snapshot = pricing_snapshot(plan, relation, plan_price_for_class(session, plan, person.occupation_class))
+    # 手里有 person 就必须传 subject：这条路被批量导入的 apply 循环和
+    # PATCH /insured/{id}/status 共用，不带标识的 409 在 N 行文件里找不到是谁。
+    snapshot = pricing_snapshot(plan, relation,
+                                plan_price_for_class(session, plan, person.occupation_class,
+                                                     subject=pricing_subject_for_person(person)))
     member = PolicyMember(policy_id=policy.id, person_id=person.id, rate_snapshot_json=json.dumps(snapshot, ensure_ascii=False), effective_at=target_effective_at, status="active")
     session.add(member)
     person.policy_id = policy.id

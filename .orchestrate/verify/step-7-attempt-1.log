@@ -1,35 +1,134 @@
-=== step7 verify 2026-11-21T16:10:15Z ===
---- python3 tests/openapi_write_smoke.py ---
-  AC2 幂等键 7 天清理 ok
-openapi write smoke passed
-exit=0
---- python3 tests/openapi_readonly_smoke.py ---
-  AC1(本地) export_tasks 迁移在隔离 SQLite 走通 ok
-openapi readonly smoke passed
-exit=0
---- python3 tests/openapi_foundation_smoke.py ---
-  AC4(原语不变) ok
-openapi foundation smoke passed
-exit=0
---- python3 tests/system_smoke.py ---
-system smoke: ok
-exit=0
---- python3 tests/security_smoke.py ---
-security smoke: ok
-exit=0
---- python3 tests/participation_lock_smoke.py ---
-participation lock smoke: ok
-exit=0
---- python3 tests/recharge_smoke.py ---
-recharge smoke: ok
-exit=0
---- compileall ---
-exit=0
---- git diff --check ---
-exit=0
---- alembic heads ---
-d8e3f6a2b9c4 (head)
-exit=0
---- npm run build ---
+=== step 7 run-tests · 返工后全量回归（编排者亲手）· 2026-12-01T12:47:31Z ===
+python: total=80 failed=0
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-exit=0
+web build exit=0
+b8f3c6d9e41a (head)
+--- java 未被触碰 ---
+java diff: [] untracked: 0
+--- miniprogram 仅有既存的 libVersion 一行 ---
+-  "libVersion": "3.4.4",
++  "libVersion": "3.17.0",
+
+=== 编排者亲手 red→green（三道返工闸口）===
+
+[F1b] 拆掉 premium_account_view_or_error 的 409 兜接 → 全企业循环应被一行脏数据打死
+  F6 展示区间选项 ['1-4类', '1-6类', '指定岗位核保'] 与生产读数一致，表单默认值不再手写
+  F1(a) 四处严格档 409 均带人员标识（姓名 + id）
+  F1(b) 四个全企业循环：坏企业单独降级，其余企业照常
+  F2 开票：读接口带出异常、保费账户写入 409、服务费与正常单位不受影响
+  F3 分档覆盖闸门：0→1 缺档 409（产品「零分档产品」当前按基准价不分档承保，直接新增单档会让在保人员定…），无人在保与补齐缺档放行
+occupation class rework test passed
+RED exit=0
+
+[F2] 拆掉 POST /invoices 的 409 → 错价开票应能提交
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  title="坏数据企业", tax_no="91310000MA1K3AAA1A"), admin, session)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/xiangwuyou/Demo/tests/occupation_class_rework_test.py", line 88, in expect_409
+    raise AssertionError(f"{label}: 必须抛 409，却返回了 {result!r}")
+AssertionError: 开票·保费账户: 必须抛 409，却返回了 {'id': 1, 'enterprise_id': 2, 'account': 'premium', 'invoice_type': '增值税普通发票', 'amount': 30.0, 'title': '坏数据企业', 'tax_no': '91310000MA1K3AAA1A', 'email': '', 'status': 'pending', 'document_url': '', 'document_name': '', 'created_at': datetime.datetime(2026, 12, 1, 12, 49, 47, 802836), 'enterprise_name': '坏数据企业'}
+RED exit=1
+
+[F3] 把覆盖闸门改成空操作 → 0→1 跃迁应能无声通过
+    gate_detail = expect_409("0→1 覆盖闸门", add_plan_tier,
+                             PlanTierIn(plan_id=plan_empty.id, occupation_class=mid, price=90.0),
+                             admin, session)
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/xiangwuyou/Demo/tests/occupation_class_rework_test.py", line 88, in expect_409
+    raise AssertionError(f"{label}: 必须抛 409，却返回了 {result!r}")
+AssertionError: 0→1 覆盖闸门: 必须抛 409，却返回了 {'id': 5, 'plan_id': 2, 'occupation_class': '4类', 'price': 90.0, 'coverage': '', 'status': 'active', 'created_at': datetime.datetime(2026, 12, 1, 12, 49, 49, 141969)}
+RED exit=1
+
+[恢复后应全绿]
+  restored ok: backend/services/policies.py
+  restored ok: backend/routers/invoices.py
+  restored ok: backend/services/pricing.py
+  F2 开票：读接口带出异常、保费账户写入 409、服务费与正常单位不受影响
+  F3 分档覆盖闸门：0→1 缺档 409（产品「零分档产品」当前按基准价不分档承保，直接新增单档会让在保人员定…），无人在保与补齐缺档放行
+occupation class rework test passed
+GREEN exit=0
+
+[F1b · 重做] 把 409 兜接拆掉（让异常直接外抛）→ 全企业循环应被一行脏数据打死
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/xiangwuyou/Demo/backend/services/policies.py", line 70, in policy_premium_consumed
+    snapshot = pricing_snapshot(plan, relation, plan_price_for_class(
+                                                ~~~~~~~~~~~~~~~~~~~~^
+        session, plan, person.occupation_class, subject=pricing_subject_for_person(person)))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/xiangwuyou/Demo/backend/services/pricing.py", line 137, in plan_price_for_class
+    raise HTTPException(409, f'{subject}{error}')
+fastapi.exceptions.HTTPException: 409: 参保人「坏数据员工」(id=1)：职业类别未确定（当前值：待定），无法按分档价定价，请先完成岗位定类
+RED exit=1
+
+[F1b · 恢复后] 
+  restored ok
+  F3 分档覆盖闸门：0→1 缺档 409（产品「零分档产品」当前按基准价不分档承保，直接新增单档会让在保人员定…），无人在保与补齐缺档放行
+occupation class rework test passed
+GREEN exit=0
+
+=== 结论（编排者亲手）===
+python: total=80 failed=0
+web build: exit 0
+alembic heads: b8f3c6d9e41a（单头）
+java-backend: 零改动（diff 空、无未跟踪）
+miniprogram: 仅既存的 libVersion 3.4.4→3.17.0 一行，未被本次改动触碰
+三道返工闸口的 red→green 均由编排者亲手注入缺陷复现：
+  F1b 注入后 409 从 scan_premium_shortfalls 外抛（全企业欠费扫描中断）→ 恢复后绿
+  F2  注入后 待定 人员的 30.0 元保费发票被成功创建 → 恢复后绿
+  F3  注入后 0→1 跃迁返回了 tier 行而非 409 → 恢复后绿
+verdict: pass
+
+=== 追加返工 F7（编排者发起）===
+F3 的 409 文案要求「一并补齐这些类别」，但 POST /plan-tiers 只收单条、
+前端 PlansAdminView.vue:246-250 也只发单条 → 0 档产品若有两个在保类别，
+任何单档插入都被拒，不存在一条可行的配置路径。不接受这种做不到的报错。
+已派回同一子代理：接口支持单条或整批（同 plan、去重、并集校验一次、整体事务），
+闸口签名改收类别集合，前端弹窗支持多行暂存一次提交。
+
+================================================================
+F7 自查补做（整批分档配置）—— 由我本人实现，非子代理
+================================================================
+问题：F3 的覆盖闸门报错让管理员「一并补齐这些类别」，但 POST /plan-tiers
+只收单条。0 档产品若有在保人员分布在 ≥2 个档上，每一条单档插入都会被闸门拒掉，
+第一档永远加不进去——报错文案指示的动作，接口做不到。这是死锁，不是不便。
+
+改动：
+  backend/services/pricing.py  assert_tier_insert_keeps_coverage(…, incoming_classes)
+                               按本次新增类别的并集排除缺口；409 文案改为「一起提交」
+  backend/routers/plans.py     add_plan_tier 收 PlanTierIn | list[PlanTierIn]；
+                               数组路径 400：空表 / 混 plan_id / 重复类别；
+                               闸门校验后一个事务 add_all+commit；返回形状跟请求形状走
+  web/src/api/plans.ts         createPlanTier -> createPlanTiers(rows[])
+  web/src/views/plans/PlansAdminView.vue  单行表单 -> 可增删待提交表
+
+TDD 顺序（先红后绿）：
+  $ python3 tests/occupation_class_rework_test.py   # 实现前
+  AttributeError: 'list' object has no attribute 'plan_id'   (plans.py:66)  exit=1
+  $ python3 tests/occupation_class_rework_test.py   # 实现后
+  occupation class rework test passed                                      exit=0
+
+定点 sabotage red→green（证明并集校验这一半真的被测到）：
+  破坏点 pricing.py: incoming = {(list(incoming_classes) or [''])[0]}   # 退回单条语义
+  RED:   fastapi.exceptions.HTTPException: 409: 产品「两档在保产品」当前按基准价不分档
+         承保，只配一部分档会让在保人员定不出价。缺少生效分档价的类别：5类（1 人）。
+         请把这些类别的分档价和本次这档一起提交（新增类别价格支持一次提交多行）
+         exit=1
+  恢复后 GREEN: occupation class rework test passed  exit=0
+
+我自己的不变量咬了我一次（已记录，因为它是对的）：
+  参数初版叫 occupation_classes（复数），撞上 AC8(d) 的全文子串断言
+  —— pricing.py 全文禁止出现那个词，防的是保司展示用「类别区间」字段混进定价键。
+  AssertionError: occupation_classes 是展示用区间标签，永远不是定价键，不许进 pricing.py
+  处理：改参数名为 incoming_classes，不动测试。（第一次改名时 docstring 里又提到了
+  那个词，我的 patch 脚本自带的 assert 拦住了写入，文件未被改坏，第二次才落地。）
+
+F7 后的全量证据（全部由我本人在本回合执行）：
+  $ for f in tests/*.py; do python3 "$f"; done
+  total=80 passed=80 failed=0
+  $ cd web && npm run build
+  ✓ built in 812ms                                            exit=0
+  $ grep -rn "select(PlanTier" backend/ | sed 's/:.*//' | sort -u
+  backend/routers/plans.py
+  backend/services/pricing.py                                 # AC8(b) 仍成立
+  $ grep -rn "'3类'\|\"3类\"" backend/ web/src | grep -v migrations_alembic
+  无                                                           # AC8(c) 仍成立

@@ -51,9 +51,9 @@ def run():
             session.add_all([plan_commission, plan_position, plan_unreachable, ent_a, ent_b])
             session.commit()
 
-            tier_commission = PlanTier(plan_id=plan_commission.id, occupation_class="1类", price=90.0, status="active")
-            tier_position = PlanTier(plan_id=plan_position.id, occupation_class="2类", price=150.0, status="active")
-            tier_unreachable = PlanTier(plan_id=plan_unreachable.id, occupation_class="3类", price=250.0, status="active")
+            tier_commission = PlanTier(plan_id=plan_commission.id, occupation_class="1-3类", price=90.0, status="active")
+            tier_position = PlanTier(plan_id=plan_position.id, occupation_class="4类", price=150.0, status="active")
+            tier_unreachable = PlanTier(plan_id=plan_unreachable.id, occupation_class="5类", price=250.0, status="active")
             commission = AgentCommission(agent_id=admin.id, enterprise_id=ent_a.id, plan_id=plan_commission.id,
                                           mode="rebate", rate=0.1, status="active")
             position = WorkPosition(enterprise_id=ent_a.id, name="岗位A", plan_id=plan_position.id, status="active")

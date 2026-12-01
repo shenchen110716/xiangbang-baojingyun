@@ -8,7 +8,7 @@ import { exportInsurerMonthlyPremium, flagInsuredPerson, getInsurerMonthlyPremiu
 import type { InsurerMonthlyPremium, InsurerMonthlyPremiumRow, InsurerSettlement } from '@/api/insurerPortal'
 import type { Claim, ClaimDocument, Insurer, InsurancePlan, Invoice, InsuredPerson, Policy, PositionVideo, WorkPosition } from '@/api/types'
 
-const OCCUPATION_CLASSES = ['1-3类', '4类', '5类', '超5类']
+import { OCCUPATION_CLASSES, PENDING_OCCUPATION_CLASS } from '@/utils/occupation'
 import PageCard from '@/components/PageCard.vue'
 import PasswordChangeDialog from '@/components/PasswordChangeDialog.vue'
 import HelpDrawer from '@/components/HelpDrawer.vue'
@@ -281,7 +281,7 @@ function openPositionReview(row: WorkPosition) {
   positionReviewTarget.value = row
   Object.assign(positionReviewForm, {
     status: 'approved',
-    occupation_class: row.occupation_class && row.occupation_class !== '待定' ? row.occupation_class : '',
+    occupation_class: row.occupation_class && row.occupation_class !== PENDING_OCCUPATION_CLASS ? row.occupation_class : '',
     plan_id: row.plan_id ?? null,
     review_note: '',
   })

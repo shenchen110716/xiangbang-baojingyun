@@ -686,7 +686,16 @@ def test_migration_on_isolated_sqlite(folder):
         # 隔离库补最小 insured_people 桩，让 upgrade 一路走到新 head。
         conn.execute("CREATE TABLE insured_people ("
                      "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                     "id_number VARCHAR(40) DEFAULT '')")
+                     "id_number VARCHAR(40) DEFAULT '',"
+                     "occupation_class VARCHAR(20) DEFAULT '')")
+        # occupation-class-unification（b8f3c6d9e41a）会规范化岗位/参保人/分档价三张表的
+        # 职业类别并给它们加 CHECK——隔离库同样补最小桩，让 upgrade 一路走到新 head。
+        conn.execute("CREATE TABLE work_positions ("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     "occupation_class VARCHAR(20) DEFAULT '')")
+        conn.execute("CREATE TABLE plan_tiers ("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     "occupation_class VARCHAR(20) DEFAULT '')")
 
     env = {**os.environ, "DATABASE_URL": f"sqlite:///{mig_db}"}
     for args in (["stamp", PREV_HEAD], ["upgrade", "head"]):

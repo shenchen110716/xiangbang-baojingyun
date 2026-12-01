@@ -49,7 +49,7 @@ from ..core.rbac import require_role
 from ..core.security import current_user
 from ..models import ActualEmployer, AgentCommission, Claim, Enterprise, InsurancePlan, InsuredPerson, ParticipationOperation, Policy, PolicyMember, User, WorkPosition
 from ..schemas import BatchEnrollIn, BulkPersonIn, InsurerFlagIn, PersonIn, PersonUpdate
-from ..services import activate_person_policy, allowed_employer_ids, assert_employer_access, assert_status_transition, correct_person_policy_dates, effective_person_status, is_enterprise_owner, plan_price_for_class, pricing_snapshot, require_usage_funded, serialize, strip_internal_pricing, terminate_person_policy
+from ..services import activate_person_policy, allowed_employer_ids, assert_class_change_keeps_pricing, assert_employer_access, assert_status_transition, correct_person_policy_dates, effective_person_status, is_enterprise_owner, plan_price_for_class_display, pricing_snapshot, require_usage_funded, serialize, strip_internal_pricing, terminate_person_policy
 from ..services.insurer_scope import assert_plan_belongs_to_insurer
 from ..services.openapi.declarations import apply_person_status
 from ..services.spreadsheet import MAX_IMPORT_FILE_BYTES, read_import_rows
@@ -133,7 +133,11 @@ def insured(q: str = "", policy_id: int = 0, user: User = Depends(current_user),
             policy_id=latest_member.policy_id if latest_member else None
         enterprise=session.get(Enterprise,x.enterprise_id);position=session.get(WorkPosition,x.position_id) if x.position_id else None;employer=session.get(ActualEmployer,position.actual_employer_id) if position and position.actual_employer_id else None;plan=session.get(InsurancePlan,position.plan_id) if position and position.plan_id else None;policy=session.get(Policy,policy_id) if policy_id else None
         relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==x.enterprise_id,AgentCommission.plan_id==plan.id,AgentCommission.status=='active').order_by(AgentCommission.id.desc())) if plan else None
-        item.update(enterprise_name=enterprise.name if enterprise else '',position_name=position.name if position else x.occupation,actual_employer_name=employer.name if employer else (position.actual_employer if position else ''),policy_id=policy_id,plan_id=plan.id if plan else None,plan_name=plan.name if plan else '',insurer=plan.insurer if plan else '',policy_no=policy.policy_no if policy else '',policy_status=policy.status if policy else '',effective_mode=plan.effective_mode if plan else '',billing_mode=plan.billing_mode if plan else '',**(pricing_snapshot(plan,relation,plan_price_for_class(session,plan,x.occupation_class)) if plan else {}))
+        # 列表是管理员发现问题的入口，不是收钱的地方：定不出分档价时价格回落到
+        # 基准价、同时把 pricing_error 挂在行上让前端标红，而不是 409 把整页打挂。
+        # 真正要收钱/发邮件/落快照的路径走严格口径（services.plan_price_for_class）。
+        base_price,pricing_error=plan_price_for_class_display(session,plan,x.occupation_class) if plan else (0.0,'')
+        item.update(enterprise_name=enterprise.name if enterprise else '',position_name=position.name if position else x.occupation,actual_employer_name=employer.name if employer else (position.actual_employer if position else ''),policy_id=policy_id,plan_id=plan.id if plan else None,plan_name=plan.name if plan else '',insurer=plan.insurer if plan else '',policy_no=policy.policy_no if policy else '',policy_status=policy.status if policy else '',effective_mode=plan.effective_mode if plan else '',billing_mode=plan.billing_mode if plan else '',pricing_error=pricing_error,**(pricing_snapshot(plan,relation,base_price) if plan else {}))
         result.append(strip_internal_pricing(item,user))
     return result
 
@@ -324,6 +328,11 @@ def update_person(item_id:int,data:PersonUpdate,user:User=Depends(current_user),
         if position.actual_employer_id is None:
             if user.role=='enterprise' and not is_enterprise_owner(user): raise HTTPException(403,'岗位未关联实际工作单位，项目负责人无权操作')
         else: assert_employer_access(session,user,position.actual_employer_id)
+        # 换岗会改写 occupation_class，而这个人可能已经在保：先确认新类别在他
+        # 既有在保产品和目标岗位的产品上都定得出价，再落地（见守卫的 docstring）。
+        if position.occupation_class != item.occupation_class:
+            assert_class_change_keeps_pricing(session, item, position.occupation_class,
+                                              extra_plan_ids=(position.plan_id,))
         item.position_id=position.id;item.occupation=position.name;item.occupation_class=position.occupation_class
     for key in ('name','phone','id_number'):
         if key in values and values[key] is not None: setattr(item,key,values[key])

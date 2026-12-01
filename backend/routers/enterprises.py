@@ -13,7 +13,7 @@ from ..core.rbac import require_role
 from ..core.security import current_user, pwd
 from ..models import AgentCommission, AuditLog, Enterprise, InsurancePlan, InsuredPerson, LedgerEntry, Policy, User, WorkPosition
 from ..schemas import AgentIn, EnterpriseApplyIn, EnterpriseIn, EnterpriseUpdate, RechargeIn
-from ..services import amount, ledger_dict, post_ledger_entry, premium_account_view, premium_accounts_for_enterprise, pricing_snapshot, reconcile_enterprise_ledger, serialize, strip_internal_pricing, usage_account_view
+from ..services import amount, ledger_dict, post_ledger_entry, premium_account_view_or_error, pricing_error_for_viewer, premium_accounts_for_enterprise, pricing_snapshot, reconcile_enterprise_ledger, serialize, strip_internal_pricing, usage_account_view
 
 router = APIRouter(prefix="/api", tags=["enterprises"])
 
@@ -85,7 +85,10 @@ def enterprises(q: str = "", status_filter: Optional[str] = Query(None, alias="s
     for x in session.scalars(stmt):
         linked = session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id == x.id).order_by(AgentCommission.id.asc())) if not x.agent_id else None
         agent_id = x.agent_id or (linked.agent_id if linked else None)
-        item=serialize(x); agent=session.get(User,agent_id) if agent_id else None; item["agent_id"]=agent_id; item["agent_name"]=agent.name if agent else "未分配"; pviews=premium_account_view(session, x); item["premium_balance_total"]=amount(sum(v["available"] for v in pviews)); item["premium_recharged"]=amount(sum(v["recharged"] for v in pviews)); item["premium_consumed"]=amount(sum(v["consumed"] for v in pviews)); uview=usage_account_view(session,x); item["usage_recharged"]=uview["recharged"]; item["usage_consumed"]=uview["consumed"]; item["usage_available"]=uview["available"]; item["approved_at"]=approval_times.get(str(x.id)); result.append(item)
+        item=serialize(x); agent=session.get(User,agent_id) if agent_id else None; item["agent_id"]=agent_id; item["agent_name"]=agent.name if agent else "未分配"
+        # 一家企业定价异常只打死这一行：三个账务数字置 None（前端渲染「不可用」），
+        # 并把点出人名的文案挂在 pricing_error 上。置 0 会被当成真实余额，比报错更糟。
+        pviews,pricing_error=premium_account_view_or_error(session, x); item["pricing_error"]=pricing_error_for_viewer(pricing_error, user, x.id); item["premium_balance_total"]=None if pricing_error else amount(sum(v["available"] for v in pviews)); item["premium_recharged"]=None if pricing_error else amount(sum(v["recharged"] for v in pviews)); item["premium_consumed"]=None if pricing_error else amount(sum(v["consumed"] for v in pviews)); uview=usage_account_view(session,x); item["usage_recharged"]=uview["recharged"]; item["usage_consumed"]=uview["consumed"]; item["usage_available"]=uview["available"]; item["approved_at"]=approval_times.get(str(x.id)); result.append(item)
     return result
 
 @router.post("/enterprises", dependencies=[Depends(require_role("admin", detail="仅总后台可新增投保单位"))])

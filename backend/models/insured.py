@@ -2,12 +2,13 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.business_time import business_default
 from ..core.db import Base
 from ..core.id_number import id_decrypt, id_encrypt, id_hash
+from ..core.occupation import PENDING_OCCUPATION_CLASS, occupation_class_check
 
 logger = logging.getLogger(__name__)
 # review-p3 m1：解密失败只告警一次（按进程去重），避免批量导出刷屏。
@@ -71,6 +72,13 @@ class _IdNumberAccessor:
 
 class InsuredPerson(Base):
     __tablename__ = "insured_people"
+    # 同 work_positions：职业等级是定价键，库层守住取值（见 core/occupation.py）。
+    __table_args__ = (
+        CheckConstraint(
+            occupation_class_check("occupation_class", allow_pending=True),
+            name="ck_insured_people_occupation_class",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     enterprise_id: Mapped[int] = mapped_column(ForeignKey("enterprises.id"))
     name: Mapped[str] = mapped_column(String(80))
@@ -81,7 +89,9 @@ class InsuredPerson(Base):
     id_number_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     id_number_cipher: Mapped[str] = mapped_column(Text, default="")
     occupation: Mapped[str] = mapped_column(String(80), default="")
-    occupation_class: Mapped[str] = mapped_column(String(20), default="3类")
+    # 默认未定级，而不是某个具体档位：参保人的等级跟随岗位，岗位没批下来之前它就是未知的。
+    # 旧默认值 `3类` 压根不在词表里，查不中任何分档价，会被静默按基准价收费——本次收口的根因。
+    occupation_class: Mapped[str] = mapped_column(String(20), default=PENDING_OCCUPATION_CLASS)
     position_id: Mapped[Optional[int]] = mapped_column(ForeignKey("work_positions.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="pending")
     # 保司标注的异常原因（"参保/停保信息有问题"），空字符串表示当前没有标注。

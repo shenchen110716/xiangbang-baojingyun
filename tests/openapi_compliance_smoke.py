@@ -112,17 +112,31 @@ def test_migration_on_isolated_sqlite(folder):
 
     mig_db = Path(folder) / "mig.db"
     with sqlite3.connect(mig_db) as conn:
+        # occupation_class 带上代表性脏值：occupation-class-unification
+        # （b8f3c6d9e41a）要在这里规范化存量数据，不只加约束。
         conn.execute(
             "CREATE TABLE insured_people ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"
             "enterprise_id INTEGER, name VARCHAR(80),"
-            "id_number VARCHAR(40) DEFAULT '')")
-        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number) "
-                     "VALUES (1, '甲', ?)", (RAW_MAIN,))
-        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number) "
-                     "VALUES (1, '乙', ?)", (RAW_SECOND,))
-        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number) "
-                     "VALUES (1, '丙·无证件号', '')")
+            "id_number VARCHAR(40) DEFAULT '',"
+            "occupation_class VARCHAR(20) DEFAULT '')")
+        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number, occupation_class) "
+                     "VALUES (1, '甲', ?, '3类')", (RAW_MAIN,))
+        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number, occupation_class) "
+                     "VALUES (1, '乙', ?, NULL)", (RAW_SECOND,))
+        conn.execute("INSERT INTO insured_people (enterprise_id, name, id_number, occupation_class) "
+                     "VALUES (1, '丙·无证件号', '', '')")
+        # 岗位与分档价两张表：前者允许未定级，后者不允许，规范化规则因此不同。
+        conn.execute("CREATE TABLE work_positions ("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     "occupation_class VARCHAR(20) DEFAULT '')")
+        for value in ("'3类'", "''", "NULL", "'某未知值'", "'待定'", "'5类'"):
+            conn.execute(f"INSERT INTO work_positions (occupation_class) VALUES ({value})")
+        conn.execute("CREATE TABLE plan_tiers ("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     "occupation_class VARCHAR(20) DEFAULT '')")
+        for value in ("'3类'", "'4类'"):
+            conn.execute(f"INSERT INTO plan_tiers (occupation_class) VALUES ({value})")
         # p3b 还要脱敏 + 改名申报快照列。这张桩表故意存一个全号——它正是
         # p3b 要擦掉的东西，少了这张表这半条迁移等于没被测到。
         conn.execute(
@@ -180,6 +194,27 @@ def test_migration_on_isolated_sqlite(folder):
         assert RAW_DECL not in decl["申报存量"], "申报快照不得残留全号"
         assert decl["申报空号"] == "", decl
     print("  AC1/p3b 迁移：回填 → DROP 明文列 + 申报快照脱敏改名 ok")
+
+    # occupation-class-unification §D7：规范化规则在真实 upgrade 上逐行可验。
+    # （生产 PostgreSQL 的那次带数据执行是 AC16，记录在 handoff 文档里；这里
+    #  证明的是迁移本身的数据语义，不是 PG 兼容性。）
+    with sqlite3.connect(mig_db) as conn:
+        people = dict(conn.execute("SELECT name, occupation_class FROM insured_people"))
+        assert people["甲"] == "1-3类", people          # 历史遗留值 → 最低档
+        assert people["乙"] == "待定", people            # NULL → 未定级
+        assert people["丙·无证件号"] == "待定", people   # '' → 未定级
+        positions = [r[0] for r in conn.execute(
+            "SELECT occupation_class FROM work_positions ORDER BY id")]
+        assert positions == ["1-3类", "待定", "待定", "待定", "待定", "5类"], positions
+        tiers = [r[0] for r in conn.execute(
+            "SELECT occupation_class FROM plan_tiers ORDER BY id")]
+        assert tiers == ["1-3类", "4类"], tiers
+        for table in ("insured_people", "work_positions", "plan_tiers"):
+            ddl = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (table,)).fetchone()[0]
+            assert "occupation_class IN (" in ddl, (table, ddl)
+    print("  occupation-class-unification 迁移：三张表规范化 + CHECK 落地 ok")
 
 
 # ------------------------------------------------------- AC2 写路径双写
@@ -306,7 +341,7 @@ def test_no_plaintext_fallback_on_empty_cipher(session):
         "INSERT INTO insured_people (enterprise_id, name, phone, "
         "id_number_hash, id_number_cipher, occupation, occupation_class, "
         "status, insurer_flag_reason, created_at) "
-        "VALUES (1, '密文缺失', '', '', '', '', '3类', 'draft', '', "
+        "VALUES (1, '密文缺失', '', '', '', '', '1-3类', 'draft', '', "
         "CURRENT_TIMESTAMP)")
     session.commit()
     orphan = session.scalar(select(InsuredPerson).where(
@@ -808,7 +843,7 @@ def run():
             ent_a = session.scalar(select(Enterprise))
             ent_a.usage_balance = 10000.0
             pos_a = WorkPosition(enterprise_id=ent_a.id, name="理货员",
-                                 occupation_class="3类", status="approved")
+                                 occupation_class="1-3类", status="approved")
             session.add(pos_a)
             session.flush()
             ids = {"ent_a": ent_a.id, "pos_a": pos_a.id}

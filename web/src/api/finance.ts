@@ -7,7 +7,9 @@ export function listInvoices() {
 
 export interface InvoiceMonthlySummary {
   month: string
-  premium: { amount: number; invoiced: boolean }
+  // pricing_errors 非空 = 当月保费金额不可信（有人定不出价），必须显示并禁用申请。
+  // 后端 POST /invoices 也会在 account='premium' 时复核并 409，前端禁用只是少一次往返。
+  premium: { amount: number; invoiced: boolean; pricing_errors: string[] }
   usage: { amount: number; invoiced: boolean }
 }
 export function getInvoiceMonthlySummary(enterpriseId: number) {

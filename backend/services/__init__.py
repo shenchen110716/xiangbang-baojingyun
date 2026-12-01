@@ -1,8 +1,8 @@
 from .serialization import serialize, amount
-from .pricing import plan_price_for_class, pricing_snapshot, plan_dict, validate_commission_price, strip_internal_pricing
+from .pricing import assert_tier_insert_keeps_coverage, plan_price_for_class, plan_price_for_class_display, plan_price_class_error, pricing_snapshot, pricing_subject_for_person, plan_dict, validate_commission_price, strip_internal_pricing
 from .commissions import commission_accrual, commission_dict, agent_commission_rows, agent_commission_summary
 from .accruals import billable_date_range, last_billable_date, period_amount, usage_person_days, usage_account_view
-from .policies import policy_dict, policy_premium_consumed, premium_account_view
+from .policies import assert_class_change_keeps_pricing, policy_dict, pricing_error_for_viewer, policy_premium_consumed, premium_account_view, premium_account_view_or_error
 from .ledger import post_ledger_entry, ledger_dict, reconcile_enterprise_ledger
 from .participation_lock import require_usage_funded
 from .termination_scan import affected_people_for_account, scan_premium_shortfalls
@@ -52,10 +52,12 @@ from .plan_scope import enterprise_selectable_plan_ids
 
 __all__ = [
     "serialize", "amount",
-    "plan_price_for_class", "pricing_snapshot", "plan_dict", "validate_commission_price", "strip_internal_pricing",
+    "plan_price_for_class", "plan_price_for_class_display", "plan_price_class_error",
+    "assert_class_change_keeps_pricing", "pricing_error_for_viewer",
+    "pricing_snapshot", "pricing_subject_for_person", "assert_tier_insert_keeps_coverage", "plan_dict", "validate_commission_price", "strip_internal_pricing",
     "commission_accrual", "commission_dict", "agent_commission_rows", "agent_commission_summary",
     "billable_date_range", "last_billable_date", "period_amount", "usage_person_days", "usage_account_view",
-    "policy_dict", "policy_premium_consumed", "premium_account_view",
+    "policy_dict", "policy_premium_consumed", "premium_account_view", "premium_account_view_or_error",
     "post_ledger_entry", "ledger_dict", "reconcile_enterprise_ledger", "require_usage_funded",
     "affected_people_for_account", "scan_premium_shortfalls",
     "notify_enterprise",

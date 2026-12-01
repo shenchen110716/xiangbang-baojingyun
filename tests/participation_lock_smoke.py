@@ -68,6 +68,9 @@ def run():
                     enterprise_id=enterprise.id,
                     name=f"{name}岗位",
                     plan_id=plan.id,
+                    # 已核保通过的岗位必须有可定价的职业类别（occupation-class-unification
+                    # AC12 的定类闸口），在保人员的累计保费才算得出来。
+                    occupation_class="1-3类",
                     status="approved",
                 )
                 session.add(position); session.flush()
@@ -83,6 +86,7 @@ def run():
                     name=name,
                     position_id=position.id,
                     policy_id=policy.id,
+                    occupation_class="1-3类",
                     status="active",
                 )
                 session.add(person); session.flush()

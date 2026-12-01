@@ -1,0 +1,61 @@
+=== step 5 review-code · 编排者核实后的结论 ===
+子代理报告 verdict=changes_requested。我逐条核实了最重的三条，全部坐实（证据如下），
+另外做了一次生产只读盘点来结清 AC14。
+
+[F1 高] 严格档 409 会打死「遍历全部企业」的循环，且文案不含人员标识
+  证据：backend/services/policies.py:69 严格档 → premium_account_view(:74) →
+        backend/routers/enterprises.py:88（for x in session.scalars(stmt)，admin 时 stmt 为全表）
+        backend/routers/dashboard.py:47、backend/routers/reports.py:263（同为全企业循环）
+        backend/services/termination_scan.py:100（for enterprise in 全表）
+  后果：任意一行 occupation_class='待定' 且挂在 active 保单上的参保人，会让
+        管理员的投保单位主列表、总览、账户报表整页 409，并让欠费扫描整体抛错——
+        于是**所有**企业的待停保都不再生成。pricing.py:60 的文案不含人名/id/企业，
+        而能定位到人的两个页面正好一个已死。
+
+[F2 高] 开票金额仍在静默少收
+  证据：backend/routers/invoices.py:68
+        premium_amount = amount(sum(float(policy_dict(p, session)["premium"] or 0) ...))
+        policy_dict 是档位三（宽松），它在返回体里挂了 pricing_error（policies.py:37，
+        已含人名），但 invoices.py 只取 ["premium"]，把错误扔了。
+        该函数 docstring 自述「供申请发票时自动带出开票金额」；
+        backend/routers/invoices.py:116 的 POST /invoices 把客户端传来的 amount 原样落库。
+  后果：一个该按 超5类(300) 收的人因 待定 回落到基准价(30)，这个少收近一个数量级的
+        数字预填进开票申请并开出去。规格把 policies.py:34 判为档位三的理由
+        「价格只渲染在交互式列表里」对这个消费者不成立——这是我的规格分档错误。
+
+[F3 高·生产最近的一颗雷] 「0 档 → 1 档」会把合法的不分档产品变成分档不全
+  证据：backend/routers/plans.py:65-67 add_plan_tier 只校验 plan 存在性；
+        backend/services/pricing.py:63-68 用 _plan_has_active_tiers 区分
+        「不分档（合法）」与「分档了但缺这一档（报错）」。
+  后果：产品从 0 条分档价变成 1 条的那一刻，_plan_has_active_tiers 由 False 翻 True，
+        该产品在保的、类别不等于新加那一档的人全部落入报错分支。
+  生产读数证实这不是假想：plan_tiers 现有 0 行，两个在售产品都处在「不分档」态。
+        规格 R11「分档覆盖只增不减」的前提对 0→1 这次跃迁是错的。
+
+[F4 中] 档位三的红色标记只接了 1/3 处
+  pricing_error 全前端仅 web/src/views/insured/WorkersView.vue:359 消费；
+  backend/routers/reports.py:78（保费明细）与 backend/services/policies.py:37（policy_dict）
+  返回的 pricing_error 无任何前端消费者。宽松档被允许回落基准价的唯一对价就是那个标记。
+
+[F5 低] 两处测试缺陷
+  tests/occupation_class_pricing_test.py:312-315 的 AC11e 用的是 AC11-2..5 的同一个
+  relation，commissions.py:26-29 按 PolicyMember.id.asc() 遍历，先撞上 待定 那条，
+  抛出的 409 并非 commissions.py:42-44 的孤儿分支 → 该分支零覆盖，且测试只断言
+  「抛了 409」没断言专属文案，假阳性看不出来。
+  另 :338 的 `InsuredPerson.id.is_(None)` 断言恒真，是噪音。
+
+[F6 结清] AC14 生产只读盘点（ssh + psql，只读 SELECT）
+  insurance_plans:  id=1 雇主责任险 occupation_classes='1-4类'
+                    id=2 蓝勤日结保 occupation_classes='1-4类'
+  plan_tiers:       0 行
+  work_positions:   '1-3类' x2
+  insured_people:   0      active_policies: 0
+  → 没有产品使用 '1-3类' 这个展示区间，按规格 D5 §3 应删掉该下拉选项。
+  → insured_people=0 说明 F1 今天的影响面为零；F3 则是下一步必然踩到的。
+
+正面结论（已核实，不改）：12 个定价调用点的分档与规格逐一吻合，AC8(c) 的逐文件计数
+精确；pricing_snapshot 的其余 9 个调用点都是产品级、无人均定价语义；rate_snapshot_json
+的冻结快照路径优先、缺键重算走严格档；/openapi/v1 确实从不定价；C5 无违反——四值枚举
+与决策表全部落在钱的边界上，正是「代码守门」该管的，改动里没有把语义判断降级成规则表。
+
+verdict: changes_requested → 进 rework（新增 step 6 implement-review-fixes）

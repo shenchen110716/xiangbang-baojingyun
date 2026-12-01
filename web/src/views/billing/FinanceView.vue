@@ -32,11 +32,15 @@ async function load() {
 }
 onMounted(load)
 
-const totalPremium = computed(() => accounts.value.filter((x) => x.account_type === 'premium').reduce((s, x) => s + (x.available ?? x.balance), 0))
-const totalPremiumRecharged = computed(() => accounts.value.filter((x) => x.account_type === 'premium').reduce((s, x) => s + (x.recharged ?? x.balance), 0))
-const totalPremiumConsumed = computed(() => accounts.value.filter((x) => x.account_type === 'premium').reduce((s, x) => s + (x.premium_consumed ?? 0), 0))
-const totalUsage = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + x.balance, 0))
-const totalUsageAvailable = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + (x.available ?? x.balance), 0))
+// 定价异常的行金额是 null（不可知），绝不能当 0 累加进合计——那等于把一个缺口
+// 悄悄算成"刚好用完"。这些行从合计里排除，并在卡片下方单独点名，让人去修。
+const premiumAccounts = computed(() => accounts.value.filter((x) => x.account_type === 'premium' && !x.pricing_error))
+const premiumPricingErrors = computed(() => accounts.value.filter((x) => x.account_type === 'premium' && x.pricing_error))
+const totalPremium = computed(() => premiumAccounts.value.reduce((s, x) => s + (x.available ?? x.balance ?? 0), 0))
+const totalPremiumRecharged = computed(() => premiumAccounts.value.reduce((s, x) => s + (x.recharged ?? x.balance ?? 0), 0))
+const totalPremiumConsumed = computed(() => premiumAccounts.value.reduce((s, x) => s + (x.premium_consumed ?? 0), 0))
+const totalUsage = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + (x.balance ?? 0), 0))
+const totalUsageAvailable = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + (x.available ?? x.balance ?? 0), 0))
 const monthUsageAccrued = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + x.month_accrued, 0))
 const totalUsageAccrued = computed(() => accounts.value.filter((x) => x.account === '平台使用费账户').reduce((s, x) => s + x.total_accrued, 0))
 const pendingInvoices = computed(() => invoices.value.filter((x) => x.status === 'pending').length)
@@ -58,6 +62,11 @@ const invoiceVisible = ref(false)
 const invoiceForm = reactive({ enterprise_id: null as number | null, account: 'premium' as 'premium' | 'usage', invoice_type: '增值税普通发票', amount: 0, title: '', tax_no: '', email: '' })
 const invoiceSummary = ref<financeApi.InvoiceMonthlySummary | null>(null)
 const invoiceAlreadyDone = computed(() => invoiceSummary.value ? invoiceSummary.value[invoiceForm.account].invoiced : false)
+// 当月保费里有人定不出价时，带出来的金额是宽松档回落基准价后的数字——可能少收近一个
+// 数量级。发票开出去撤不回来，所以这里直接禁用提交（后端 POST /invoices 还会再 409 一次）。
+const invoicePricingErrors = computed(() => (
+  invoiceForm.account === 'premium' ? (invoiceSummary.value?.premium.pricing_errors ?? []) : []))
+const invoiceBlocked = computed(() => invoicePricingErrors.value.length > 0)
 // 按自然月自动带出当月应开票金额（保费 / 系统服务费），并提示本月是否已开票。
 async function refreshInvoiceAmount() {
   if (!invoiceForm.enterprise_id) { invoiceSummary.value = null; return }
@@ -97,6 +106,7 @@ function openInvoiceCreate() {
 watch(() => [invoiceForm.enterprise_id, invoiceForm.account], refreshInvoiceAmount)
 watch(() => invoiceForm.enterprise_id, refreshInvoiceTitles)
 async function submitInvoice() {
+  if (invoiceBlocked.value) { ElMessage.error('当月保费存在定价异常，开票金额不可信，请先完成定类/补齐分档价'); return }
   if (!invoiceForm.enterprise_id || invoiceForm.amount <= 0) { ElMessage.error('请选择投保单位、填写金额'); return }
   if (!invoiceForm.title.trim() || !invoiceForm.tax_no.trim()) { ElMessage.error('发票抬头和纳税人识别号必须填写完整才能申请'); return }
   try {
@@ -143,6 +153,11 @@ async function handleInvoiceUpload(item: Invoice, file: File) {
       <StatTile label="历史累计平台使用费" :value="money(totalUsageAccrued)" />
       <StatTile label="待审核发票" :value="pendingInvoices" hint-type="warning" />
     </div>
+    <!-- 合计里被排除的单位必须在页面上点名，否则"合计少了一家"是看不见的。 -->
+    <el-alert v-if="premiumPricingErrors.length" type="error" :closable="false" show-icon
+              title="以下投保单位的保费账户金额算不出来，已从上方合计中排除" style="margin-bottom: 12px">
+      <div v-for="row in premiumPricingErrors" :key="row.id">{{ row.enterprise_name }}：{{ row.pricing_error }}</div>
+    </el-alert>
 
     <PageCard title="账户余额" :count="accounts.length" hint="平台使用费 = 每人日费率 × 实际有效参保人天，累计截止今天">
       <template #actions>
@@ -156,7 +171,7 @@ async function handleInvoiceUpload(item: Invoice, file: File) {
             <div class="muted">ID: {{ row.id }} · {{ row.account }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="可用余额" width="150"><template #default="{ row }"><div>{{ money(row.available ?? row.balance) }}</div><small class="muted">充值 {{ money(row.recharged ?? row.balance) }} · {{ row.account === '平台使用费账户' ? '已用' : '销售保费' }} {{ money(row.account === '平台使用费账户' ? row.total_accrued : (row.premium_consumed ?? 0)) }}</small></template></el-table-column>
+        <el-table-column label="可用余额" width="150"><template #default="{ row }"><template v-if="row.pricing_error"><div class="pricing-error">金额不可用</div><small class="pricing-error">{{ row.pricing_error }}</small></template><template v-else><div>{{ money(row.available ?? row.balance) }}</div><small class="muted">充值 {{ money(row.recharged ?? row.balance) }} · {{ row.account === '平台使用费账户' ? '已用' : '销售保费' }} {{ money(row.account === '平台使用费账户' ? row.total_accrued : (row.premium_consumed ?? 0)) }}</small></template></template></el-table-column>
         <el-table-column label="计费单价 / 今日" width="155">
           <template #default="{ row }"><template v-if="row.account === '平台使用费账户'"><div>{{ money(row.daily_rate) }} / 人 / 天</div><small class="muted">{{ row.active_people }} 人 · {{ money(row.estimated_daily) }}</small></template><span v-else>—</span></template>
         </el-table-column>
@@ -297,6 +312,10 @@ async function handleInvoiceUpload(item: Invoice, file: File) {
             已自动带出 {{ invoiceSummary.month }} 当月{{ invoiceForm.account === 'premium' ? '保费' : '系统服务费' }}：{{ money(invoiceSummary[invoiceForm.account].amount) }}
             <span v-if="invoiceAlreadyDone" style="color: var(--el-color-warning)"> · 本月该账户已申请过发票</span>
           </div>
+          <div v-if="invoiceBlocked" class="pricing-error" style="font-size: 12px; margin-top: 4px">
+            当月保费存在定价异常，金额不可信，已暂停申请：
+            <div v-for="text in invoicePricingErrors" :key="text">· {{ text }}</div>
+          </div>
         </el-form-item>
         <el-form-item label="发票抬头" required>
           <el-autocomplete
@@ -314,13 +333,18 @@ async function handleInvoiceUpload(item: Invoice, file: File) {
       </el-form>
       <template #footer>
         <el-button @click="invoiceVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitInvoice">提交申请</el-button>
+        <el-button type="primary" :disabled="invoiceBlocked" @click="submitInvoice">提交申请</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.pricing-error {
+  color: var(--el-color-danger);
+  line-height: 1.3;
+}
+
 .finance-view {
   display: grid;
   gap: 18px;

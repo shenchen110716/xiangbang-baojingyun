@@ -214,6 +214,11 @@ const alertBarOption = computed(() => {
       </PageCard>
     </div>
 
+    <el-alert v-if="(data?.premium_pricing_errors?.length ?? 0) > 0" type="error" :closable="false" show-icon
+              title="以下投保单位的保费账户算不出来，保费相关统计已排除这些单位" style="margin-bottom: 12px">
+      <div v-for="text in data?.premium_pricing_errors ?? []" :key="text">{{ text }}</div>
+    </el-alert>
+
     <PageCard v-if="isAdmin" title="账户余额预警明细" :count="data?.balance_alerts.length">
       <el-table :data="data?.balance_alerts ?? []" size="small" style="width: 100%">
         <el-table-column prop="enterprise_name" label="参保单位" />

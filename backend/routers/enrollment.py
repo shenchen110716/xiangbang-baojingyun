@@ -19,7 +19,7 @@ from ..core.db import db
 from ..core.security import current_user
 from ..models import AgentCommission, Enterprise, EnrollmentEmail, InsurancePlan, InsuredPerson, User, WorkPosition
 from ..providers import email_provider, insurer_provider
-from ..services import allowed_employer_ids, plan_price_for_class, pricing_snapshot, serialize
+from ..services import allowed_employer_ids, plan_price_class_error, plan_price_for_class, plan_price_for_class_display, pricing_snapshot, pricing_subject_for_person, serialize
 
 router = APIRouter(prefix="/api", tags=["enrollment"])
 
@@ -37,6 +37,29 @@ def _scope_people_statement(stmt, user: User, session: Session):
     return stmt
 
 
+def _assert_batch_priceable(session: Session, plan: InsurancePlan, people: list[InsuredPerson]) -> None:
+    """对保司发送名单之前，把当批全部人员跑一遍严格定价口径；有任何一人定价异常就整批不发。
+
+    为什么是「发送前整批预检」而不是边算边抛：
+    - 边算边抛只报出第一个问题人员，管理员改一个、发一次、再撞一次，名单有 50 人就撞 50 次；
+    - 更要紧的是**错价邮件发出去撤不回来**。收件人是保司，附件里是 insurance_base_price /
+      policy_floor_price / sale_price——一封按基准价发出的名单就是一份对外的错误报价承诺。
+      所以这里的语义是全有或全无：要么全批可定价、照常发送，要么一封都不发。
+    - 档位二那种「文件里加一列定价异常」在这里不成立：保司不该收到一份自带错误列的名单，
+      邮件也没有交互式列表的红色标记可用。
+    """
+    problems: list[str] = []
+    for person in people:
+        error = plan_price_class_error(session, plan, person.occupation_class)
+        if error:
+            problems.append(f'{pricing_subject_for_person(person)}{error}')
+    if not problems:
+        return
+    shown = problems[:20]
+    suffix = f'；等 {len(problems)} 人' if len(problems) > len(shown) else ''
+    raise HTTPException(409, f'名单中有 {len(problems)} 人无法定价，已取消发送（名单要么全对要么不发）：' + '；'.join(shown) + suffix)
+
+
 @router.get("/enrollment/export")
 def enrollment_export(kind:Literal["enrollment","termination"],date_value:str=Query(default="",alias="date"),plan_id:Optional[int]=None,user:User=Depends(current_user),session:Session=Depends(db)):
     target_date=date_value or business_today().strftime('%Y-%m-%d')
@@ -49,11 +72,16 @@ def enrollment_export(kind:Literal["enrollment","termination"],date_value:str=Qu
     enterprise_export=user.role=='enterprise'
     rows=[]
     for p in session.scalars(stmt):
-        ent=session.get(Enterprise,p.enterprise_id);position=session.get(WorkPosition,p.position_id) if p.position_id else None;plan=session.get(InsurancePlan,position.plan_id) if position and position.plan_id else None;relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==p.enterprise_id,AgentCommission.plan_id==plan.id,AgentCommission.status=='active').order_by(AgentCommission.id.desc())) if plan else None;pricing=pricing_snapshot(plan,relation,plan_price_for_class(session,plan,p.occupation_class)) if plan else {}
+        ent=session.get(Enterprise,p.enterprise_id);position=session.get(WorkPosition,p.position_id) if p.position_id else None;plan=session.get(InsurancePlan,position.plan_id) if position and position.plan_id else None;relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==p.enterprise_id,AgentCommission.plan_id==plan.id,AgentCommission.status=='active').order_by(AgentCommission.id.desc())) if plan else None
+        # 档位二（导出文件）：定价异常不中断导出，但必须在文件里显式写出来——这份 CSV 是
+        # 下载给操作者自己看的，人会把它当权威依据，静默的底价比一个 409 危险得多。
+        base_price,pricing_error=plan_price_for_class_display(session,plan,p.occupation_class) if plan else (0.0,'')
+        pricing=pricing_snapshot(plan,relation,base_price) if plan else {}
         prefix=[ent.name if ent else "",position.actual_employer if position else "",position.name if position else p.occupation,p.name,mask_id_number(p.decrypted_id_number()),p.occupation_class]
-        if enterprise_export: rows.append(prefix+[pricing.get('sale_price',0),p.status,p.created_at.strftime('%Y-%m-%d') if p.created_at else target_date])
-        else: rows.append(prefix+[pricing.get('insurance_base_price',0),pricing.get('policy_floor_price',0),pricing.get('profit_amount',0),pricing.get('minimum_sale_price',0),pricing.get('sale_price',0),pricing.get('total_commission_amount',0),pricing.get('agent_commission_amount',0),p.status,p.created_at.strftime('%Y-%m-%d') if p.created_at else target_date])
-    header=["投保单位","实际工作单位","岗位","姓名","身份证号","职业类别","保费","状态","日期"] if enterprise_export else ["投保单位","实际工作单位","岗位","姓名","身份证号","职业类别","保险原价","保司结算底价","平台利润","销售最低价","实际销售价","总返佣金额","业务员佣金","状态","日期"]
+        if enterprise_export: rows.append(prefix+[pricing.get('sale_price',0),p.status,p.created_at.strftime('%Y-%m-%d') if p.created_at else target_date,pricing_error])
+        else: rows.append(prefix+[pricing.get('insurance_base_price',0),pricing.get('policy_floor_price',0),pricing.get('profit_amount',0),pricing.get('minimum_sale_price',0),pricing.get('sale_price',0),pricing.get('total_commission_amount',0),pricing.get('agent_commission_amount',0),p.status,p.created_at.strftime('%Y-%m-%d') if p.created_at else target_date,pricing_error])
+    # 「定价异常」一律追加在末列：挪动既有列位会打断任何按列号取值的下游消费者。
+    header=(["投保单位","实际工作单位","岗位","姓名","身份证号","职业类别","保费","状态","日期"] if enterprise_export else ["投保单位","实际工作单位","岗位","姓名","身份证号","职业类别","保险原价","保司结算底价","平台利润","销售最低价","实际销售价","总返佣金额","业务员佣金","状态","日期"])+["定价异常"]
     out=io.StringIO();csv.writer(out).writerows([header,*rows]);out.seek(0)
     return StreamingResponse(iter([out.getvalue().encode('utf-8-sig')]),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename={kind}-{target_date}.csv'})
 
@@ -90,8 +118,11 @@ def enrollment_email(enterprise_id:int,plan_id:int,kind:Literal['enrollment','te
     stmt=_scope_people_statement(stmt,user,session)
     if kind=='termination': stmt=stmt.where(InsuredPerson.status=='stopped')
     else: stmt=stmt.where(InsuredPerson.created_at.like(f'{target_date}%'),InsuredPerson.status.in_(['active','pending']))
+    # 严格档：先整批预检，全批可定价才进入发送动作（绝不部分发送）。
+    people=list(session.scalars(stmt))
+    _assert_batch_priceable(session,plan,people)
     rows=[]
-    for person in session.scalars(stmt):
+    for person in people:
         position=session.get(WorkPosition,person.position_id) if person.position_id else None;relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==enterprise_id,AgentCommission.plan_id==plan_id,AgentCommission.status=='active').order_by(AgentCommission.id.desc()));pricing=pricing_snapshot(plan,relation,plan_price_for_class(session,plan,person.occupation_class))
         rows.append([ent.name,position.actual_employer if position else '',position.name if position else person.occupation,person.name,mask_id_number(person.decrypted_id_number()),person.occupation_class,pricing['insurance_base_price'],pricing['policy_floor_price'],pricing['profit_amount'],pricing['minimum_sale_price'],pricing['sale_price'],pricing['total_commission_amount'],pricing['agent_commission_amount'],person.status,target_date])
     output=io.StringIO();csv.writer(output).writerows([['投保单位','实际工作单位','岗位','姓名','身份证号','职业类别','保险原价','保司结算底价','平台利润','销售最低价','实际销售价','总返佣金额','业务员佣金','状态','日期'],*rows]);filename=f'{kind}-{target_date}.csv';encoded=base64.b64encode(output.getvalue().encode('utf-8-sig')).decode()
@@ -112,8 +143,11 @@ def enrollment_email_aggregate(plan_id:int,kind:Literal['enrollment','terminatio
     if kind=='termination': stmt=stmt.where(InsuredPerson.status=='stopped')
     else: stmt=stmt.where(InsuredPerson.created_at.like(f'{target_date}%'),InsuredPerson.status.in_(['active','pending']))
     stmt=stmt.order_by(InsuredPerson.enterprise_id.asc(),InsuredPerson.id.asc())
+    # 严格档：汇总发送同样整批预检，一封邮件覆盖多个投保单位，错价影响面更大。
+    people=list(session.scalars(stmt))
+    _assert_batch_priceable(session,plan,people)
     rows=[]
-    for person in session.scalars(stmt):
+    for person in people:
         ent=session.get(Enterprise,person.enterprise_id);position=session.get(WorkPosition,person.position_id) if person.position_id else None
         relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==person.enterprise_id,AgentCommission.plan_id==plan_id,AgentCommission.status=='active').order_by(AgentCommission.id.desc()))
         pricing=pricing_snapshot(plan,relation,plan_price_for_class(session,plan,person.occupation_class))

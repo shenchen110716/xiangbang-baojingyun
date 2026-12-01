@@ -15,7 +15,7 @@ from ..core.rbac import require_role
 from ..core.security import current_user
 from ..models import AgentCommission, InsurancePlan, PlanTier, Policy, User
 from ..schemas import PlanIn, PlanTierIn, PlanUpdate
-from ..services import enterprise_selectable_plan_ids, plan_dict, pricing_snapshot, serialize, strip_internal_pricing
+from ..services import assert_tier_insert_keeps_coverage, enterprise_selectable_plan_ids, plan_dict, pricing_snapshot, serialize, strip_internal_pricing
 
 router = APIRouter(prefix="/api", tags=["plans"])
 
@@ -62,9 +62,27 @@ def plan_tiers(plan_id: Optional[int] = None, user: User = Depends(current_user)
     return result
 
 @router.post("/plan-tiers", dependencies=[Depends(require_role("admin", detail="仅总后台可维护类别价格"))])
-def add_plan_tier(data: PlanTierIn, user: User = Depends(current_user), session: Session = Depends(db)):
-    if not session.get(InsurancePlan,data.plan_id): raise HTTPException(404,"保险方案不存在")
-    item=PlanTier(**data.model_dump());session.add(item);session.commit();session.refresh(item);audit(session,user,"create","plan_tier",str(item.id));return serialize(item)
+def add_plan_tier(data: PlanTierIn | list[PlanTierIn], user: User = Depends(current_user), session: Session = Depends(db)):
+    # 收单条也收整批：整批是覆盖闸门（services/pricing.py）唯一能被执行的出路——
+    # 一个不分档产品若有多个在保类别，单档插入会被逐个拒掉，整批才走得通。
+    # 返回形状跟着请求形状走，所以单对象的**返回体**没变；代价是联合体让单对象的
+    # 422 detail 从 1 条变成 2 条、loc 里多出分支名。本仓唯一客户端整体取 detail
+    # 不读 loc，/openapi/v1 下也没有这个端点，所以无真实消费者——这笔账钉在
+    # tests/plan_tiers_http_contract_test.py 里，别让它悄悄变成别人的 bug。
+    batch=isinstance(data,list); rows=data if batch else [data]
+    if not rows: raise HTTPException(400,"分档价列表不能为空")
+    if len({r.plan_id for r in rows})>1: raise HTTPException(400,"一次只能为同一个保险方案配置分档价")
+    classes=[r.occupation_class for r in rows]
+    dups=sorted({c for c in classes if classes.count(c)>1})
+    if dups: raise HTTPException(400,"同一职业类别在一次提交里重复出现："+"、".join(dups))
+    plan=session.get(InsurancePlan,rows[0].plan_id)
+    if not plan: raise HTTPException(404,"保险方案不存在")
+    assert_tier_insert_keeps_coverage(session,plan,classes)
+    items=[PlanTier(**r.model_dump()) for r in rows]
+    # 一个事务落全部：闸门按并集放行的东西必须整体生效，半截落库等于造出它刚拦下的那种缺档。
+    session.add_all(items);session.commit()
+    for item in items: session.refresh(item);audit(session,user,"create","plan_tier",str(item.id))
+    return [serialize(i) for i in items] if batch else serialize(items[0])
 
 @router.patch("/plans/{item_id}/status", dependencies=[Depends(require_role("admin", detail="仅总后台可维护保险方案"))])
 def plan_status(item_id: int, status_value: str = Query(..., alias="status"), user: User = Depends(current_user), session: Session = Depends(db)):

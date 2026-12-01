@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
+from ..core.occupation import occupation_class_check
 
 
 class InsurancePlan(Base):
@@ -17,6 +18,9 @@ class InsurancePlan(Base):
     insurer_email: Mapped[str] = mapped_column(String(160), default="")
     name: Mapped[str] = mapped_column(String(160))
     coverage: Mapped[str] = mapped_column(Text, default="")
+    # occupation_classes（复数）是保司条款里的承保区间，纯展示字段（如「1-4类」
+    # 「指定岗位核保」）。它不是定价键，任何定价逻辑都不许读它——定价只认
+    # PlanTier.occupation_class（单数，core/occupation.py 四档之一）。
     occupation_classes: Mapped[str] = mapped_column(String(100), default="1-4类")
     price: Mapped[float] = mapped_column(Float, default=0)
     commission_rate: Mapped[float] = mapped_column(Float, default=0)
@@ -34,8 +38,16 @@ class InsurancePlan(Base):
 
 class PlanTier(Base):
     __tablename__ = "plan_tiers"
+    # 定价表不接受未定级：分档价里出现它，等于挂了一个永远查不中的价格。
+    __table_args__ = (
+        CheckConstraint(
+            occupation_class_check("occupation_class", allow_pending=False),
+            name="ck_plan_tiers_occupation_class",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_id: Mapped[int] = mapped_column(ForeignKey("insurance_plans.id"))
+    # 单数：这一行就是定价键本身，取值必须是 OCCUPATION_CLASSES 的四档之一。
     occupation_class: Mapped[str] = mapped_column(String(30))
     price: Mapped[float] = mapped_column(Float, default=0)
     coverage: Mapped[str] = mapped_column(Text, default="")

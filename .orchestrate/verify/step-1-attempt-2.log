@@ -1,0 +1,20 @@
+# step 1 attempt 2 verify — 规格返工后复核
+## 1 规格结构
+AC 总数 = 24  （编号：AC1 AC2 AC3 AC4 AC5 AC6 AC7 AC8 AC9 AC10 AC11 AC11b AC11c AC11d AC11e AC12 AC13 AC14 AC15 AC16 AC17 AC18 AC19 AC20 )
+行数 =      725
+
+## 2 我自己复核返工采纳的三条（不采信其自述）
+$ grep -n "send_email\|EnrollmentEmail(\|b64encode" backend/routers/enrollment.py
+7
+→ :97-100 与 :121-126 均为 CSV + base64 附件 + email_provider().send_email(plan.insurer_email) + EnrollmentEmail 落库 + send_email 审计。
+  确认这两处是对保司的对外发送，规格改判为严格正确。
+
+$ sed -n 56p backend/routers/enrollment.py; sed -n 298,299p backend/routers/reports.py
+→ enrollment.py:56 为 enterprise_export 三元表头；reports.py:298/299 为 if/else 两份表头。
+  共 4 份表头，错误列要加 4 处，规格的实现注记正确。
+
+$ sed -n 66p backend/routers/plans.py
+    if not session.get(InsurancePlan,data.plan_id): raise HTTPException(404,"保险方案不存在")
+→ plan_id 校验本来就有（404）。规格已撤回该论断并从 AC12 移除，正确。
+
+## 3 结论：规格通过我的复核，进 inline 人类签字门（brainstorm accept.timing=inline）

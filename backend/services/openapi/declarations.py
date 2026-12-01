@@ -220,7 +220,10 @@ def _enroll_person(session: Session, enterprise_id: int, name: str,
     if person is None:
         person = InsuredPerson(
             enterprise_id=enterprise_id, name=name, phone=phone,
-            id_number=id_number, occupation="", occupation_class="3类",
+            # 不传 occupation_class：交给 model 默认的未定级值（core.occupation）。
+            # 不带 position_id 的申报本来就不知道这个人是几类，硬编码一个等级
+            # 只会让后面的定价静默按那一档算。下面有岗位时会立刻用岗位值覆盖。
+            id_number=id_number, occupation="",
             status="draft")
         session.add(person)
     if phone:

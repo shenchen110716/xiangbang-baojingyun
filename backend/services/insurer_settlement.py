@@ -18,7 +18,7 @@ from ..core.id_number import mask_id_number
 from ..core.business_time import business_today
 from ..models import Enterprise, InsurancePlan, InsuredPerson, InsurerMonthlySettlement, Policy, PolicyMember, User
 from .accruals import billable_date_range, period_amount
-from .pricing import plan_price_for_class, pricing_snapshot, strip_internal_pricing
+from .pricing import plan_price_for_class, pricing_snapshot, pricing_subject_for_person, strip_internal_pricing
 from .serialization import amount, serialize
 
 _MONTH_PATTERN = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
@@ -57,7 +57,8 @@ def _policy_cumulative_premium(session: Session, policy: Policy, plan: Insurance
         person = session.get(InsuredPerson, member.person_id)
         if not person:
             continue
-        snapshot = pricing_snapshot(plan, base_price=plan_price_for_class(session, plan, person.occupation_class))
+        snapshot = pricing_snapshot(plan, base_price=plan_price_for_class(
+            session, plan, person.occupation_class, subject=pricing_subject_for_person(person)))
         unit_price = float(snapshot.get("policy_floor_price") or 0)
         total += period_amount(unit_price, plan.billing_mode, start, end)
         person_ids.add(person.id)
@@ -138,7 +139,8 @@ def insurer_monthly_premium_rows(session: Session, insurer_id: int, year: int, m
             if not person:
                 continue
             ratio = period_amount(1.0, plan.billing_mode, start, end)
-            snapshot = pricing_snapshot(plan, base_price=plan_price_for_class(session, plan, person.occupation_class))
+            snapshot = pricing_snapshot(plan, base_price=plan_price_for_class(
+            session, plan, person.occupation_class, subject=pricing_subject_for_person(person)))
             unit_price = float(snapshot.get("policy_floor_price") or 0)
             row_amount = amount(unit_price * ratio)
             # 金额为 0（或因为浮点误差落到 0 以下）的记录对保司没有实际意义，

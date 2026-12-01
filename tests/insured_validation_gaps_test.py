@@ -39,7 +39,7 @@ def run():
                                    status="active", usage_balance=999999.0)
             session.add(enterprise); session.commit(); session.refresh(enterprise)
             position = WorkPosition(enterprise_id=enterprise.id, name="校验缺口测试岗位",
-                                   occupation_class="1-4类", status="approved")
+                                   occupation_class="1-3类", status="approved")
             session.add(position); session.commit(); session.refresh(position)
 
             # 1. bulk_add_people 现在应该拒绝校验位错误的身份证号。

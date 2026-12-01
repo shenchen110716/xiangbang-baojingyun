@@ -25,9 +25,17 @@ export interface Enterprise {
   agent_id: number | null
   agent_name?: string
   premium_balance: number
-  premium_balance_total?: number
-  premium_recharged?: number
-  premium_consumed?: number
+  /**
+   * 保费账户三个口径。**null = 这家企业算不出来**（见同一行的 pricing_error），
+   * 不是 0：后端宁可返回"不可知"也不返回一个看起来正常的 0。渲染时必须先判
+   * pricing_error，不能直接丢给 money()——money(null) 会显示 ¥0.00，正好是我们
+   * 要消灭的那种假数字。
+   */
+  premium_balance_total?: number | null
+  premium_recharged?: number | null
+  premium_consumed?: number | null
+  /** 非空表示该企业有人定不出价（文案含人名与 id），上面三个金额为 null */
+  pricing_error?: string
   usage_balance: number
   usage_recharged?: number
   usage_consumed?: number
@@ -172,6 +180,9 @@ export interface InsuredPerson extends Partial<PricingSnapshot> {
   insurer_flag_reason: string
   insurer_flagged_at: string | null
   insurer_flagged_by: number | null
+  /** 非空 = 这一行的价格没能按分档价算出来，已回落到产品基准价。界面必须标红，
+   *  不许静默展示。来源：backend/services/pricing.py 的非严格口径。 */
+  pricing_error?: string
 }
 
 export interface PolicyMemberHistory {
@@ -200,6 +211,8 @@ export interface Policy extends Partial<PricingSnapshot> {
   insurer: string
   premium: number
   premium_original?: number
+  /** 定价异常文案（宽松档回落基准价时非空，含人名）；列表与详情必须显示出来 */
+  pricing_error?: string
   calculated_premium?: number
   status: string
   start_date: string
@@ -395,10 +408,13 @@ export interface BillingRow {
   account: string
   account_type?: 'premium' | 'usage'
   account_id?: number
-  balance: number
-  recharged?: number
-  available?: number
-  premium_consumed?: number
+  /** null = 定价异常导致不可知（见 pricing_error），不是 0 */
+  balance: number | null
+  recharged?: number | null
+  available?: number | null
+  premium_consumed?: number | null
+  /** 非空表示该企业有人定不出价，本行金额为 null */
+  pricing_error?: string
   status: string
   daily_rate: number
   estimated_daily: number
@@ -455,6 +471,11 @@ export interface DashboardData {
   usage_available: number
   daily_rate: number
   pending_terminations_count: number
+  /**
+   * 保费口径算不出来的企业（文案含企业名与人名）。非空说明上方若干保费合计少算了
+   * 这些企业——必须显示出来，否则"数字偏小"在页面上完全看不见。
+   */
+  premium_pricing_errors: string[]
   balance_alerts: Array<{
     enterprise_id: number
     enterprise_name: string
@@ -608,6 +629,9 @@ export interface PremiumDetailRow {
   unit_policy_floor_price: number
   unit_total_commission: number
   unit_agent_commission: number
+  /** 非空 = 这一行的价格没能按分档价算出来，已回落到产品基准价。界面必须标红，
+   *  不许静默展示。来源：backend/services/pricing.py 的非严格口径。 */
+  pricing_error?: string
   coverage_start: string
   coverage_end: string | null
   period_start: string

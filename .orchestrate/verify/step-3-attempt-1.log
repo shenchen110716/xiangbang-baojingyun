@@ -1,8 +1,39 @@
-CMD: P0 verify suite (2026-11-19T06:38:10Z)
-openapi_foundation_smoke exit=0
-system_smoke exit=0
-security_smoke exit=0
-compileall exit=0
-a1f4e8c2d6b0 (head)
-diff-check exit=0
-npm-build exit=0 (2026-11-19T06:38:19Z)
+=== step 3 run-tests · 全量回归 · 2026-12-01T11:57:24Z ===
+HEAD=866f9c2  branch=main
+
+--- [A] Python 测试脚本全量（tests/*.py，各自独立临时 sqlite）---
+total=79 failed=0
+
+--- [B] 前端构建 vue-tsc -b && vite build ---
+dist/assets/_plugin-vue_export-helper-CQf_urAJ.js   65.41 kB │ gzip:  25.66 kB
+dist/assets/OpenApiDocsView-D7qb5VDq.js             94.84 kB │ gzip:  34.04 kB
+dist/assets/client-B79A1SE3.js                     308.38 kB │ gzip:  97.34 kB
+dist/assets/HomeView-brzAXHyK.js                   543.04 kB │ gzip: 184.20 kB
+dist/assets/index-BoA4U2rd.js                      766.58 kB │ gzip: 242.05 kB
+
+✓ built in 780ms
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+web build exit=0
+
+--- [C] Alembic 单头 ---
+FAILED: No 'script_location' key found in configuration.
+--- [C-retry] Alembic 单头（正确 cwd）---
+FAILED: No 'script_location' key found in configuration.
+alembic exit=255
+--- [C-retry2] Alembic 单头（repo 根 alembic.ini）---
+b8f3c6d9e41a (head)
+alembic exit=0
+
+--- [D] Java 后端 mvn test ---
+java-backend 本次改动行数: 
+java-backend 未跟踪新文件: 0
+[parity] java-encrypted token for 11010519491231002X: gAAAAABrDrao8J378g8VIWIk89IIFTW5guVxXQnz5qsW7v93NvuIjKvxED9tor6YJBs2g40VtdJrKh-ViPqOC-ErGVOiWVl7lSyNbvj1OGMrvCo-4PS2iis=
+mvn exit=0
+  com.xbb.baojing.employment.EmploymentFactAccessTest: tests=5 fail=0 err=0
+  com.xbb.baojing.enterprise.EmployerScopeAccessTest: tests=3 fail=0 err=0
+  com.xbb.baojing.common.IdNumberCryptoParityTest: tests=6 fail=0 err=0
+java mvn test: tests=14 failures=0 errors=0 skipped=0

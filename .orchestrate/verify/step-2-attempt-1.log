@@ -1,11 +1,42 @@
-CMD: story files structural check (2026-11-19T03:36:13Z)
-story-p0-foundation.md
-story-p1-readonly.md
-story-p2-write.md
-story-p3-compliance.md
-story-p3b-drop-plaintext-id-number.md
-== docs/stories/story-p0-foundation.md:      113 lines, AC count: 17, origin: 1, depends: depends_on: []
-== docs/stories/story-p1-readonly.md:       92 lines, AC count: 17, origin: 1, depends: depends_on: [story-p0-foundation]
-== docs/stories/story-p2-write.md:      113 lines, AC count: 19, origin: 1, depends: depends_on: [story-p1-readonly]
-== docs/stories/story-p3-compliance.md:       88 lines, AC count: 10, origin: 1, depends: depends_on: [story-p2-write]
-== docs/stories/story-p3b-drop-plaintext-id-number.md:       49 lines, AC count: 4, origin: 1, depends: depends_on: [story-p3-compliance]
+# step 2 verify — implement（我自己跑，不采信子代理自述）
+## 1 Python 全量测试
+$ for f in tests/*.py; do python3 "$f" || echo FAIL $f; done
+total=79 failed=0
+
+## 2 miniprogram 必须零改动
+$ git status --porcelain miniprogram/
+ M miniprogram/project.config.json
+（只应看到 project.config.json 的 M —— 那是我接手前就有的，不是本次改动）
+$ git diff --stat miniprogram/
+ miniprogram/project.config.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 3 Alembic 单一 head + 离线 SQL
+$ alembic heads
+['b8f3c6d9e41a']
+
+=== 编排者亲手做的 红→绿 复核（run-tests 铁律，不采信子代理自述）===
+
+[1] 核心计费缺陷 red→green
+  注入：把 _price_or_error 的决策表换回旧的「静默回落」实现
+  命令：python3 tests/occupation_class_pricing_test.py
+  RED  exit=1
+    AssertionError: 有档未命中: 必须抛 409，却返回了 50.0（静默兜底又回来了）
+    （tests/occupation_class_pricing_test.py:174 partial plan + "超5类"）
+  恢复后 GREEN exit=0
+    occupation class pricing test passed
+
+[2] AC6 前后端词表一致性守卫 red→green
+  注入：web/src/utils/occupation.ts 中 '超5类' → '超5類'（单字差异）
+  命令：python3 tests/occupation_class_single_source_test.py
+  RED  exit=1
+    AssertionError: 前后端职业等级词表不一致——occupation.ts=['1-3类','4类','5类','超5類']，
+    core/occupation.py=['1-3类','4类','5类','超5类']，差异=['超5类','超5類']
+  恢复后 GREEN exit=0
+    occupation class single source test passed
+
+[3] 工作树已完全恢复
+  diff backend/services/pricing.py /tmp/pricing.py.good   -> 一致
+  diff web/src/utils/occupation.ts /tmp/occ.ts.good       -> 一致
+
+结论：两道关键守卫都是真守卫，不是恒绿断言。step 2 verify = pass。

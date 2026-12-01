@@ -1,0 +1,46 @@
+================================================================
+step 8 · review-code（独立子代理复审 + 我本人逐条验证）
+================================================================
+复审 verdict: changes_requested —— 2 high / 5 medium / 5 low
+
+我没有采信子代理的自述，逐条到源码里核对，并对两个 high 自己写测试复现：
+
+H1（源码核对 backend/services/pricing.py:97 + policy_members.py:50-56 均对上）
+  我自己的复现：0 档 next_day 产品 + 今天激活的 5类 人员 → 只提交 1-3类 一档
+  RED : AssertionError: H1 待生效人员必须计入闸门: 必须抛 409，却返回了
+        {'id': 10, 'plan_id': 6, 'occupation_class': '1-3类', ...}   exit=1
+  修后 GREEN: 409 产品「次日生效零分档产品」…缺少生效分档价的类别：5类（1 人）
+
+H2（源码核对 backend/routers/insured.py:331 对上）
+  我自己的复现：plan_one 仅 1-3类 一档 + 在保 1-3类 人员 → PATCH 换到 5类 已审批岗位
+  RED : AssertionError: H2 换岗产生不可定价组合: 必须抛 400，却返回了
+        {... 'occupation_class': '5类', 'position_id': 9 ...}        exit=1
+  修后 GREEN: 400 且人员类别零改动、保费口径不变；同档换岗仍放行（反向对照）
+
+M3（源码核对：enterprises.py:71 与 reports.py:253 两个 GET 确无 require_role）
+  我自己的复现：salesperson 角色调 enterprises/billing
+  RED : AssertionError: M3 投保单位列表：业务员不许看到他人企业的参保人姓名
+        （实得 '参保人「坏数据员工」(id=1)：职业类别未确定…'）             exit=1
+  修后 GREEN: 总后台仍见人名；业务员只见「该单位存在定价异常…」通用文案
+
+M5 新增 tests/plan_tiers_http_contract_test.py（5 用例，TestClient 发真请求）
+  首跑即绿（它钉的是现状），所以做了定点 sabotage 证明它会咬人：
+  破坏点 plans.py: data: PlanTierIn（退回只收单条）
+  RED : {"detail":[{"type":"model_attributes_type","loc":["body"],
+        "msg":"Input should be a valid dictionary or object…"}]}      exit=1
+  恢复后 GREEN: plan tiers http contract test passed                  exit=0
+
+已修：H1 H2 M1 M3 M4 M5 L2 L3
+刻意不修（已记入 docs/ai-handoffs/occupation-class-unification.md「留给人的决定」）：
+  M2（生产在保人=0，今天不可达）、M3 的角色门那一半（须人拍板）、L1 L4 L5
+
+修完后的全量证据（我本人执行）：
+  $ for f in tests/*.py; do python3 "$f"; done
+  total=81 passed=81 failed=0          # 80 -> 81（新增 HTTP 契约测试文件）
+  $ cd web && npm run build
+  ✓ built in 784ms                                                   exit=0
+  $ python3 -m alembic heads
+  b8f3c6d9e41a (head)                                                # 仍单头
+  $ python3 -I /tmp/occ_pg_verify.py   # 迁移脚本改过（L3 复用转义），真实 PG 重验
+  PostgreSQL 16.16 @ 127.0.0.1:15432 · 7 阶段 26 条断言
+  结论：全部通过  失败 0 项                                            exit=0

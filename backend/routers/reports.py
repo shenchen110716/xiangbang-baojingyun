@@ -22,7 +22,7 @@ from ..models import (
     ActualEmployer, AgentCommission, Claim, Enterprise, InsurancePlan,
     InsuredPerson, Policy, PolicyMember, User, WorkPosition,
 )
-from ..services import amount, assert_plan_belongs_to_insurer, billable_date_range, period_amount, plan_price_for_class, policy_dict, premium_account_view, premium_accounts_for_enterprise, pricing_snapshot, strip_internal_pricing, usage_person_days
+from ..services import amount, assert_plan_belongs_to_insurer, billable_date_range, period_amount, plan_price_for_class_display, policy_dict, premium_account_view_or_error, pricing_error_for_viewer, premium_accounts_for_enterprise, pricing_snapshot, strip_internal_pricing, usage_person_days
 
 router = APIRouter(prefix="/api", tags=["reports"])
 
@@ -52,7 +52,13 @@ def _period_premium(unit_price: float, billing_mode: str, start: date, end: date
     return period_amount(unit_price, billing_mode, start, end)
 
 
-def _member_prices(session: Session, member: PolicyMember, policy: Policy, person: InsuredPerson, plan: InsurancePlan | None) -> tuple[float, float, float, float]:
+def _member_prices(session: Session, member: PolicyMember, policy: Policy, person: InsuredPerson, plan: InsurancePlan | None) -> tuple[float, float, float, float, str]:
+    """四个单价 + 定价异常文案（空串表示正常）。
+
+    有冻结快照时用快照（那是参保当时的权威价，不重算）；只有快照缺键、必须现算的
+    分支才会碰职业类别。这个分支走非严格口径：这份报表既渲染成交互式 JSON 行，也
+    导出成 xlsx，两边都把异常显式带出来，而不是静默按基准价充数。
+    """
     try:
         snapshot = json.loads(member.rate_snapshot_json or "{}")
         required = {"sale_price", "policy_floor_price", "total_commission_amount", "agent_commission_amount"}
@@ -62,18 +68,21 @@ def _member_prices(session: Session, member: PolicyMember, policy: Policy, perso
                 float(snapshot["policy_floor_price"] or 0),
                 float(snapshot["total_commission_amount"] or 0),
                 float(snapshot["agent_commission_amount"] or 0),
+                "",
             )
     except (TypeError, ValueError, json.JSONDecodeError):
         pass
     if not plan:
-        return float(policy.premium or 0), 0, 0, 0
+        return float(policy.premium or 0), 0, 0, 0, ""
     relation = session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id == policy.enterprise_id, AgentCommission.plan_id == policy.plan_id, AgentCommission.status == "active").order_by(AgentCommission.id.desc()))
-    pricing = pricing_snapshot(plan, relation, plan_price_for_class(session, plan, person.occupation_class))
+    base_price, pricing_error = plan_price_for_class_display(session, plan, person.occupation_class)
+    pricing = pricing_snapshot(plan, relation, base_price)
     return (
         float(pricing.get("sale_price", 0)),
         float(pricing.get("policy_floor_price", 0)),
         float(pricing.get("total_commission_amount", 0)),
         float(pricing.get("agent_commission_amount", 0)),
+        pricing_error,
     )
 
 
@@ -123,7 +132,7 @@ def _premium_detail_payload(
         position = session.get(WorkPosition, person.position_id) if person.position_id else None
         employer = session.get(ActualEmployer, position.actual_employer_id) if position and position.actual_employer_id else None
         billing_mode = plan.billing_mode if plan else "monthly"
-        unit_price, unit_floor_price, unit_commission, unit_agent_commission = _member_prices(session, member, policy, person, plan)
+        unit_price, unit_floor_price, unit_commission, unit_agent_commission, pricing_error = _member_prices(session, member, policy, person, plan)
         active_days = (period_end - period_start).days + 1
         premium = amount(_period_premium(unit_price, billing_mode, period_start, period_end))
         settlement = amount(_period_premium(unit_floor_price, billing_mode, period_start, period_end))
@@ -142,6 +151,9 @@ def _premium_detail_payload(
             "actual_employer_name": employer.name if employer else (position.actual_employer if position else ""),
             "position_name": position.name if position else person.occupation,
             "occupation_class": person.occupation_class,
+            # 非空表示这一行的价格没能按分档价算出来（当前值回落到了产品基准价）。
+            # 前端据此把该行标红，所有角色都看得到——它是数据质量信息，不是成本信息。
+            "pricing_error": pricing_error,
             "policy_no": policy.policy_no,
             "insurer": plan.insurer if plan else "",
             "plan_name": plan.name if plan else "",
@@ -218,12 +230,15 @@ def export_premium_details(start_date: str = Query(...), end_date: str = Query(.
     if platform_export:
         headers.insert(5, "业务员")
         headers += ["保司结算底价", "保司结算金额", "总返佣单价", "总返佣金额", "业务员佣金单价", "业务员佣金金额"]
+    # 「定价异常」追加在末列，与参保名单 CSV、保单人员明细 xlsx 口径一致。
+    headers += ["定价异常"]
     sheet.append(headers)
     for row in payload["rows"]:
         values = [payload["start_date"], payload["end_date"], row["person_name"], row["id_number"], row["enterprise_name"], row["actual_employer_name"], row["position_name"], row["occupation_class"], row["policy_no"], row["insurer"], row["plan_name"], "按天" if row["billing_mode"] == "daily" else "按月", row["unit_sale_price"], row["period_start"], row["period_end"], row["active_days"], row["premium_amount"]]
         if platform_export:
             values.insert(5, row["agent_name"])
             values += [row["unit_policy_floor_price"], row["settlement_amount"], row["unit_total_commission"], row["commission_amount"], row["unit_agent_commission"], row["agent_commission_amount"]]
+        values += [row.get("pricing_error", "")]
         sheet.append(values)
     for row_number in range(2, sheet.max_row + 1): sheet.cell(row_number, 4).number_format = '@'
     sheet.append([]); sheet.append(["销售保费总额", payload["total_premium"]])
@@ -245,9 +260,14 @@ def billing(user: User = Depends(current_user), session: Session = Depends(db)):
         lifetime = usage_person_days(session, x.id, requested_end=today)
         common={"active_people":month["active_people"],"month_person_days":month["person_days"],"month_accrued":amount(month["person_days"]*rate),"total_person_days":lifetime["person_days"],"total_accrued":amount(lifetime["person_days"]*rate),"as_of_date":today.isoformat()}
         zeroed={key:0 if key != "as_of_date" else today.isoformat() for key in common}
-        for acc in premium_account_view(session, x):
-            rows.append({"id":x.id,"enterprise_name":x.name,"account":f"保费账户（{acc['label'] or '未命名账户'}）","account_type":"premium","account_id":acc["account_id"],"insurers":acc["insurers"],"balance":acc["available"],"recharged":acc["recharged"],"available":acc["available"],"premium_consumed":acc["consumed"],"status":"正常","daily_rate":0,"estimated_daily":0,"monthly_estimate":0,**zeroed})
-        rows.append({"id":x.id,"enterprise_name":x.name,"account":"平台使用费账户","balance":x.usage_balance,"recharged":amount(x.usage_balance),"available":amount(x.usage_balance-common["total_accrued"]),"status":"正常","daily_rate":rate,"estimated_daily":amount(month["active_people"]*rate),"monthly_estimate":amount(month["person_days"]*rate),**common})
+        account_rows,pricing_error=premium_account_view_or_error(session, x)
+        # 这一家算不出来就只出一行「不可用」：四个金额给 None 而不是 0，前端据此改渲染
+        # 文案；其余企业照常出行。整页因为一个人定不出价而 409 是本次修掉的缺陷。
+        if pricing_error:
+            rows.append({"id":x.id,"enterprise_name":x.name,"account":"保费账户（定价异常）","account_type":"premium","account_id":None,"insurers":[],"balance":None,"recharged":None,"available":None,"premium_consumed":None,"pricing_error":pricing_error_for_viewer(pricing_error, user, x.id),"status":"定价异常","daily_rate":0,"estimated_daily":0,"monthly_estimate":0,**zeroed})
+        for acc in account_rows:
+            rows.append({"id":x.id,"enterprise_name":x.name,"account":f"保费账户（{acc['label'] or '未命名账户'}）","account_type":"premium","account_id":acc["account_id"],"insurers":acc["insurers"],"balance":acc["available"],"recharged":acc["recharged"],"available":acc["available"],"premium_consumed":acc["consumed"],"pricing_error":"","status":"正常","daily_rate":0,"estimated_daily":0,"monthly_estimate":0,**zeroed})
+        rows.append({"id":x.id,"enterprise_name":x.name,"account":"平台使用费账户","pricing_error":"","balance":x.usage_balance,"recharged":amount(x.usage_balance),"available":amount(x.usage_balance-common["total_accrued"]),"status":"正常","daily_rate":rate,"estimated_daily":amount(month["active_people"]*rate),"monthly_estimate":amount(month["person_days"]*rate),**common})
     return rows
 
 @router.get("/policies")
@@ -295,18 +315,20 @@ def export_policy(item_id:int,user:User=Depends(current_user),session:Session=De
     relation=session.scalar(select(AgentCommission).where(AgentCommission.enterprise_id==policy.enterprise_id,AgentCommission.plan_id==policy.plan_id,AgentCommission.status=='active').order_by(AgentCommission.id.desc()))
     book=openpyxl.Workbook();sheet=book.active;sheet.title='保单人员明细'
     enterprise_export = user.role == 'enterprise'
-    if enterprise_export: sheet.append(['保单号','投保单位','实际用工单位','岗位','职业类别','被保险人','身份证号','保险公司','保险方案','实际销售价','开始日期','结束日期','保单状态'])
-    else: sheet.append(['保单号','投保单位','实际用工单位','岗位','职业类别','被保险人','身份证号','保险公司','保险方案','保险原价','总返佣比例','总返佣金额','保司结算底价','平台利润','销售最低价','实际销售价','业务员佣金','开始日期','结束日期','保单状态'])
+    # 「定价异常」追加在末列；既有列序一个都不动（下游有按列号取值的消费者）。
+    if enterprise_export: sheet.append(['保单号','投保单位','实际用工单位','岗位','职业类别','被保险人','身份证号','保险公司','保险方案','实际销售价','开始日期','结束日期','保单状态','定价异常'])
+    else: sheet.append(['保单号','投保单位','实际用工单位','岗位','职业类别','被保险人','身份证号','保险公司','保险方案','保险原价','总返佣比例','总返佣金额','保司结算底价','平台利润','销售最低价','实际销售价','业务员佣金','开始日期','结束日期','保单状态','定价异常'])
     # InsuredPerson.policy_id 会在停保/续保时被清空或改指别的保单，不是"这份保单挂了谁"的
     # 权威来源；PolicyMember 才是（同 services/policies.py:policy_dict 的口径），按它取人才不会导出空表。
     person_ids=[m.person_id for m in session.scalars(select(PolicyMember).where(PolicyMember.policy_id==policy.id).order_by(PolicyMember.id.asc()))]
     for person in filter(None, (session.get(InsuredPerson, pid) for pid in dict.fromkeys(person_ids))):
         position=session.get(WorkPosition,person.position_id) if person.position_id else None;employer=session.get(ActualEmployer,position.actual_employer_id) if position and position.actual_employer_id else None
-        pricing=pricing_snapshot(plan,relation,plan_price_for_class(session,plan,person.occupation_class)) if plan else {}
+        base_price,pricing_error=plan_price_for_class_display(session,plan,person.occupation_class) if plan else (0.0,'')
+        pricing=pricing_snapshot(plan,relation,base_price) if plan else {}
         id_display=person.decrypted_id_number() if plaintext else mask_id_number(person.decrypted_id_number())
         prefix=[policy.policy_no,enterprise.name if enterprise else '',employer.name if employer else (position.actual_employer if position else ''),position.name if position else person.occupation,person.occupation_class,person.name,id_display,plan.insurer if plan else '',plan.name if plan else '']
-        if enterprise_export: sheet.append(prefix+[pricing.get('sale_price',0),policy.start_date,policy.end_date,policy.status])
-        else: sheet.append(prefix+[pricing.get('insurance_base_price',0),pricing.get('total_commission_rate',0),pricing.get('total_commission_amount',0),pricing.get('policy_floor_price',0),pricing.get('profit_amount',0),pricing.get('minimum_sale_price',0),pricing.get('sale_price',0),pricing.get('agent_commission_amount',0),policy.start_date,policy.end_date,policy.status])
+        if enterprise_export: sheet.append(prefix+[pricing.get('sale_price',0),policy.start_date,policy.end_date,policy.status,pricing_error])
+        else: sheet.append(prefix+[pricing.get('insurance_base_price',0),pricing.get('total_commission_rate',0),pricing.get('total_commission_amount',0),pricing.get('policy_floor_price',0),pricing.get('profit_amount',0),pricing.get('minimum_sale_price',0),pricing.get('sale_price',0),pricing.get('agent_commission_amount',0),policy.start_date,policy.end_date,policy.status,pricing_error])
     for row_number in range(2, sheet.max_row + 1): sheet.cell(row_number, 7).number_format = '@'
     for column in sheet.columns: sheet.column_dimensions[column[0].column_letter].width=min(32,max(12,max(len(str(cell.value or '')) for cell in column)+2))
     output=io.BytesIO();book.save(output);output.seek(0)

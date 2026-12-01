@@ -16,6 +16,7 @@ from ..core.audit import audit
 from ..core.config import PUBLIC_BASE_URL
 from ..core.credit_code import is_valid_credit_code
 from ..core.db import db
+from ..core.occupation import PENDING_OCCUPATION_CLASS
 from ..core.enroll_tokens import make_enroll_token
 from ..core.file_tokens import make_download_token, verify_download_token
 from ..core.rbac import require_role
@@ -32,6 +33,7 @@ from ..services import (
     enterprise_selectable_plan_ids,
     insurer_plan_ids,
     is_enterprise_owner,
+    plan_price_class_error,
     serialize,
 )
 
@@ -201,7 +203,7 @@ def add_position_video(item_id:int,data:PositionVideoIn,user:User=Depends(curren
     pos=session.get(WorkPosition,item_id)
     if not pos: raise HTTPException(404,'岗位不存在')
     _position_employer_access(session,user,pos)
-    item=PositionVideo(position_id=item_id,**data.model_dump());session.add(item);pos.status='pending';pos.occupation_class='待定';pos.plan_id=None;session.commit();session.refresh(item);audit(session,user,'upload','position_video',str(item.id));return _video_dict(item)
+    item=PositionVideo(position_id=item_id,**data.model_dump());session.add(item);pos.status='pending';pos.occupation_class=PENDING_OCCUPATION_CLASS;pos.plan_id=None;session.commit();session.refresh(item);audit(session,user,'upload','position_video',str(item.id));return _video_dict(item)
 
 @router.post("/positions/{item_id}/videos/upload")
 async def upload_position_video(item_id:int,file:UploadFile=File(...),file_ext:str=Form(''),user:User=Depends(current_user),session:Session=Depends(db)):
@@ -225,7 +227,7 @@ async def upload_position_video(item_id:int,file:UploadFile=File(...),file_ext:s
         url=storage.save_fileobj(f'positions/{item_id}/{stored}',spool)
     finally:
         spool.close()
-    item=PositionVideo(position_id=item_id,name=file.filename or stored,url=url,status='pending');session.add(item);pos.status='pending';pos.occupation_class='待定';pos.plan_id=None;session.commit();session.refresh(item);audit(session,user,'upload','position_video',str(item.id));return _video_dict(item)
+    item=PositionVideo(position_id=item_id,name=file.filename or stored,url=url,status='pending');session.add(item);pos.status='pending';pos.occupation_class=PENDING_OCCUPATION_CLASS;pos.plan_id=None;session.commit();session.refresh(item);audit(session,user,'upload','position_video',str(item.id));return _video_dict(item)
 
 @router.get("/positions/{item_id}/videos/{video_id}/download")
 def download_position_video(item_id:int,video_id:int,token:str,expires:int,session:Session=Depends(db)):
@@ -257,8 +259,27 @@ def delete_position_video(item_id:int,user:User=Depends(current_user),session:Se
     session.delete(item);session.flush()
     remaining=session.scalar(select(PositionVideo.id).where(PositionVideo.position_id==item.position_id).limit(1))
     if position and not remaining:
-        position.status='pending';position.occupation_class='待定';position.plan_id=None
+        position.status='pending';position.occupation_class=PENDING_OCCUPATION_CLASS;position.plan_id=None
     session.commit();audit(session,user,'delete','position_video',str(item_id));return {'ok':True}
+
+def _assert_class_priceable(session: Session, plan_id: Optional[int], occupation_class: Optional[str]) -> None:
+    """AC12 前置闸门：定类的那一刻就不许产生「这个岗位定了类但这个产品没有这一档」的状态。
+
+    严格定价（services.plan_price_for_class）会在参保/结算时对这种状态 409。闸门把它
+    提前到定类这一步——此刻还没人参保、没钱过账，改一个下拉或补一条分档价就能修好；
+    等到 HR 批量参保时才炸，代价高得多。
+    返回 400 而不是 409：这里是**请求本身**在要求一个不可定价的组合，是输入问题。
+    复用 plan_price_class_error 而不自己查 PlanTier：全仓只许有一处分档价查询（AC8b）。
+    """
+    if plan_id is None:
+        return
+    plan = session.get(InsurancePlan, plan_id)
+    if plan is None:
+        return  # 产品存在性由各调用点自己的 400 负责，这里不抢它的文案
+    error = plan_price_class_error(session, plan, occupation_class)
+    if error:
+        raise HTTPException(400, f"无法完成定类：{error}")
+
 
 @router.patch("/positions/{item_id}/review", dependencies=[Depends(require_role("admin", "insurer", detail="仅平台或保司端可确定岗位职业类别"))])
 def review_position(item_id:int,data:PositionReviewIn,user:User=Depends(current_user),session:Session=Depends(db)):
@@ -271,6 +292,7 @@ def review_position(item_id:int,data:PositionReviewIn,user:User=Depends(current_
     if data.status=='approved' and not data.occupation_class: raise HTTPException(400,'请选择岗位职业类别')
     if data.status in {'supplement','rejected'} and not data.review_note.strip(): raise HTTPException(400,'补件或驳回时必须填写审核意见')
     if data.plan_id is not None and not session.get(InsurancePlan,data.plan_id): raise HTTPException(400,'投保方案不存在')
+    if data.status=='approved': _assert_class_priceable(session,data.plan_id,data.occupation_class)
     if data.occupation_class: item.occupation_class=data.occupation_class
     item.plan_id=data.plan_id;item.status=data.status
     if videos:
@@ -298,7 +320,7 @@ def add_position(data: PositionIn, user: User = Depends(current_user), session: 
     assert_employer_access(session,user,employer.id)
     if employer.status!='active': raise HTTPException(400,"该工作单位已暂停，不能新增岗位")
     plan_id = _enterprise_position_plan_id(session, target_enterprise, data.plan_id) if user.role == 'enterprise' else data.plan_id
-    item=WorkPosition(enterprise_id=target_enterprise,actual_employer_id=employer.id,actual_employer=employer.name,name=data.name,occupation_class='待定' if user.role=='enterprise' else data.occupation_class,plan_id=plan_id,status='pending',created_by=user.id,enable_personal_pay=bool(data.enable_personal_pay),enable_employer_pay=bool(data.enable_employer_pay))
+    item=WorkPosition(enterprise_id=target_enterprise,actual_employer_id=employer.id,actual_employer=employer.name,name=data.name,occupation_class=PENDING_OCCUPATION_CLASS if user.role=='enterprise' else data.occupation_class,plan_id=plan_id,status='pending',created_by=user.id,enable_personal_pay=bool(data.enable_personal_pay),enable_employer_pay=bool(data.enable_employer_pay))
     session.add(item);session.commit();session.refresh(item);audit(session,user,"create","position",str(item.id));return serialize(item)
 
 @router.patch("/positions/{item_id}")
@@ -307,7 +329,7 @@ def update_position(item_id:int,data:PositionIn,user:User=Depends(current_user),
     if not item: raise HTTPException(404,"岗位不存在")
     _position_employer_access(session,user,item)
     # 已经有在保/待生效员工的岗位企业端不能再改，否则会被下面的逻辑静默清空职业类别、
-    # 打回待定类，参保记录和保司对接都可能被打乱；如需变更须走平台后台。空岗位（哪怕已定类）
+    # 打回未定级状态，参保记录和保司对接都可能被打乱；如需变更须走平台后台。空岗位（哪怕已定类）
     # 允许继续调整，不属于"有参保员工"的锁定范围。
     if user.role=='enterprise' and _position_has_active_people(session,item.id): raise HTTPException(400,"该岗位已有参保员工，不能修改实际用工单位/岗位信息，如需变更请联系平台")
     employer=session.get(ActualEmployer,data.actual_employer_id) if data.actual_employer_id else None
@@ -320,8 +342,10 @@ def update_position(item_id:int,data:PositionIn,user:User=Depends(current_user),
         # 职业类别始终由保司审核视频后确定，企业端不改；但意向产品是企业自己
         # 选的，审核通过前应该能一直改——不能像以前那样一律清空成 None，那样
         # 企业刚选完产品，随手改个岗位名称就把选择弄丢了。
-        item.occupation_class='待定';item.plan_id=_enterprise_position_plan_id(session,item.enterprise_id,data.plan_id);item.status='pending'
+        item.occupation_class=PENDING_OCCUPATION_CLASS;item.plan_id=_enterprise_position_plan_id(session,item.enterprise_id,data.plan_id);item.status='pending'
     else:
+        # 平台/保司端在这里同时落职业类别与产品，等价于一次定类，走同一道闸门。
+        if data.plan_id is not None: _assert_class_priceable(session,data.plan_id,data.occupation_class)
         item.occupation_class=data.occupation_class;item.plan_id=data.plan_id
     session.commit();audit(session,user,"update","position",str(item.id));return serialize(item)
 

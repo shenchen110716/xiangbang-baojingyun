@@ -1,0 +1,8 @@
+# step 4 前置准备：真实 PostgreSQL 验证通道（不碰生产）
+colima VM: default 已启动（原为 Stopped，20GiB，aarch64）
+docker: 29.5.2 / Ubuntu 24.04.4 LTS
+镜像: postgres:16 已拉取本地
+实测: docker run -p 15432:5432 postgres:16 → pg_isready 就绪
+      python3 psycopg3 连 postgresql://postgres:***@127.0.0.1:15432/probe → 成功
+      容器版本 16.16；生产 16.15（同一小版本序列，可接受）
+结论: 新迁移的真实 PG 验证可在本地完成，无需在生产机建临时库。

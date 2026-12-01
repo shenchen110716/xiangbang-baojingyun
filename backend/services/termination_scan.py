@@ -75,7 +75,22 @@ def affected_people_for_account(
     return insurers, [person for person, _member in coverage]
 
 
-def scan_premium_shortfalls(session: Session, enterprise_id: int | None = None) -> list[PendingTermination]:
+class ShortfallScanResult(list):
+    """本次扫描新建的待停保记录，外加一份 pricing_errors。
+
+    为什么是 list 的子类而不是 (list, list) 元组：现有消费者把返回值当列表用
+    （`== []`、`[0]`、`len()`，见 tests/participation_lock_smoke.py 与
+    routers/dashboard.py、routers/pending_terminations.py），换成元组会把三处
+    调用点全改成解包、还得逐个确认没有漏改。挂一个属性则对老调用点完全透明，
+    想看异常的新调用点再读 .pricing_errors。
+    """
+
+    def __init__(self, created=(), pricing_errors=()):
+        super().__init__(created)
+        self.pricing_errors: list[str] = list(pricing_errors)
+
+
+def scan_premium_shortfalls(session: Session, enterprise_id: int | None = None) -> ShortfallScanResult:
     """Lazy scan: no scheduled job in this codebase, so this runs whenever an
     admin-facing page that needs fresh data loads (dashboard, the pending-
     terminations list). Idempotent — running it twice in a row does not
@@ -89,15 +104,27 @@ def scan_premium_shortfalls(session: Session, enterprise_id: int | None = None) 
     figure the portals show, not the raw recharge total — so an account whose
     accrued premium has overtaken its recharges is caught even if it was funded
     once. available is computed (not a stored column), so this can't be a SQL
-    filter; premium_account_view does the per-account accrual."""
-    from .policies import premium_account_view
+    filter; premium_account_view does the per-account accrual.
+
+    某家企业定价异常（有人定不出价）时**跳过这家**，不是用 0 顶上去：这里会自动
+    创建待停保、进而停掉真人的保障，而我们正好不知道它欠不欠费——拿一个不可信的
+    数字去停保，比不停保危险得多。跳过的企业挂在返回值的 pricing_errors 上，
+    其余企业照常扫描（原来是整轮抛错，于是**所有**企业都不再生成待停保）。"""
+    from .policies import premium_account_view_or_error
 
     enterprises_stmt = select(Enterprise)
     if enterprise_id is not None:
         enterprises_stmt = enterprises_stmt.where(Enterprise.id == enterprise_id)
     shortfall_rows = []
+    pricing_errors: list[str] = []
+    skipped_enterprise_ids: set[int] = set()
     for enterprise in session.scalars(enterprises_stmt).all():
-        for view in premium_account_view(session, enterprise):
+        account_rows, pricing_error = premium_account_view_or_error(session, enterprise)
+        if pricing_error:
+            pricing_errors.append(f'{enterprise.name}：{pricing_error}')
+            skipped_enterprise_ids.add(enterprise.id)
+            continue
+        for view in account_rows:
             if view["available"] <= 0:
                 row = session.scalar(select(EnterprisePremiumAccount).where(
                     EnterprisePremiumAccount.enterprise_id == enterprise.id,
@@ -111,6 +138,10 @@ def scan_premium_shortfalls(session: Session, enterprise_id: int | None = None) 
     if enterprise_id is not None:
         dismiss_stmt = dismiss_stmt.where(PendingTermination.enterprise_id == enterprise_id)
     for existing in session.scalars(dismiss_stmt).all():
+        # 被跳过的企业「不在欠费名单里」只是因为算不出来，不等于已充值回正——
+        # 不能据此自动撤销它已有的待停保记录。
+        if existing.enterprise_id in skipped_enterprise_ids:
+            continue
         if (existing.enterprise_id, existing.account_id) not in shortfall_keys:
             existing.status = "dismissed"
             existing.dismissed_at = business_now()
@@ -164,4 +195,4 @@ def scan_premium_shortfalls(session: Session, enterprise_id: int | None = None) 
             "premium_shortfall_warning",
             {"insurers": item.affected_insurers, "affected_count": item.affected_count},
         )
-    return created
+    return ShortfallScanResult(created, pricing_errors)
