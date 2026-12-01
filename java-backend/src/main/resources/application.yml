@@ -58,5 +58,21 @@ spring:
     url: ${DATABASE_URL}
     driver-class-name: org.postgresql.Driver
   flyway:
-    locations: classpath:db/migration
-    baseline-on-migrate: true
+    # story-p3b：生产 profile 的 Flyway 必须关掉。
+    #
+    # 这里原先是 locations: classpath:db/migration + baseline-on-migrate: true，
+    # 指着和 Alembic **同一个** ${DATABASE_URL}。CLAUDE.md 写明「Python/Alembic
+    # 是数据库结构的唯一权威，Java 只同步运行时模型和 Mapper」，但配置和这句话
+    # 相反：一旦 Java 应用用 prod profile 起来，Flyway 会在一个由 Alembic 建好的
+    # 库上 baseline 到 V1，然后依次重放 V2__..V5__——而 V2/V3/V4 是不带
+    # IF NOT EXISTS 的裸 ALTER TABLE ADD COLUMN，必然撞已存在的列而失败。
+    #
+    # 「反正会失败」不是安全保障：失败会在 flyway_schema_history 里留下 failed
+    # 记录，而下一个人对着报错做 flyway repair 之后，V5 里的
+    # DROP COLUMN insured_people.id_number 就会真的执行——那条迁移不会回填密文
+    # （SQL 里没有 Fernet），等于永久丢号。
+    #
+    # 已核实（2026-12-01，只读查询）：生产库里 flyway_schema_history **不存在**，
+    # 即 Java 的 Flyway 从未在生产库上跑过。所以这是一枚还没踩的雷，现在拆掉。
+    # dev profile 的 H2 本地库不受影响，照常迁移。
+    enabled: false
