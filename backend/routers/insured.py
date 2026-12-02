@@ -319,9 +319,19 @@ def update_person(item_id:int,data:PersonUpdate,user:User=Depends(current_user),
     require_usage_funded(session, session.get(Enterprise, item.enterprise_id), user)
     values=data.model_dump(exclude_unset=True)
     if 'id_number' in values and values['id_number']!=item.id_number:
-        if not is_valid_id_number(values['id_number']): raise HTTPException(400,'身份证号格式不正确')
-        _assert_min_age(values['id_number'])
-        _assert_id_number_matches_name(session, values['id_number'], values.get('name', item.name), exclude_person_id=item.id)
+        # 非 admin 在 _person_payload（:83）拿到的是脱敏号，编辑表单里能回填的就只有它。
+        # 原样提交回来语义上是「没改证件号」，不是「改成了一个烂号」——不认这一点，
+        # 企业账号连只改手机号都会被下面的校验位挡死（HTTP 400 身份证号格式不正确），
+        # 而报错还让用户去核对一个他根本看不到的号码。证据与复现见
+        # .orchestrate/verify/step-17-miniprogram-gap-review.log。
+        # 放在这一处而不是各客户端：网页端、小程序、第三方客户端都只能看到脱敏值，
+        # 服务端认下这个等价关系才是唯一不会漏端的修法；且脱敏值不可能用来改坏数据。
+        if item.id_number and values['id_number']==mask_id_number(item.id_number):
+            values.pop('id_number')
+        else:
+            if not is_valid_id_number(values['id_number']): raise HTTPException(400,'身份证号格式不正确')
+            _assert_min_age(values['id_number'])
+            _assert_id_number_matches_name(session, values['id_number'], values.get('name', item.name), exclude_person_id=item.id)
     if 'position_id' in values:
         position=session.get(WorkPosition,values['position_id'])
         if not position or position.enterprise_id!=item.enterprise_id or position.status!='approved': raise HTTPException(400,'只能选择本单位已审核通过的有效岗位')
