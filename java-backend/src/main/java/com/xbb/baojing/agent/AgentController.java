@@ -159,7 +159,12 @@ public class AgentController {
                 unitAgent = node.get("agent_commission_amount").asDouble();
             } catch (Exception error) {
                 var person = personMapper.findById(member.getPersonId());
-                PricingSnapshot pricing = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, person != null ? person.getOccupationClass() : ""));
+                // 严格口径：佣金计提。走到这里说明冻结快照缺失/不可解析，只能现算——
+                // 现算定不出价时必须 409，不能按基准价算出一笔错佣金再发出去。
+                PricingSnapshot pricing = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
+                        plan,
+                        person != null ? person.getOccupationClass() : "",
+                        person != null ? PricingService.pricingSubjectFor(person.getName(), person.getId()) : ""));
                 unitTotal = pricing.getTotalCommissionAmount();
                 unitAgent = pricing.getAgentCommissionAmount();
             }

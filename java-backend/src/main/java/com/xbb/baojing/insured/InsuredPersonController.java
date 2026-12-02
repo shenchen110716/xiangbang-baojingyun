@@ -117,7 +117,12 @@ public class InsuredPersonController {
         x.setBillingMode(plan != null ? plan.getBillingMode() : "");
         if (plan != null) {
             AgentCommission relation = commissionMapper.findActiveRelation(x.getEnterpriseId(), plan.getId());
-            x.setPricing(pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, x.getOccupationClass())));
+            // 展示口径：列表是管理员发现问题的入口，不是收钱的地方。定不出分档价时价格
+            // 回落基准价、同时把 pricing_error 挂在行上让前端标红，而不是 409 把整页打挂。
+            // 真正要收钱/发邮件/落快照的路径走严格口径（planPriceForClass）。
+            PricingService.PriceOrError priced = pricingService.planPriceForClassDisplay(plan, x.getOccupationClass());
+            x.setPricingError(priced.error());
+            x.setPricing(pricingService.snapshot(plan, relation, priced.price()));
         }
         return x;
     }

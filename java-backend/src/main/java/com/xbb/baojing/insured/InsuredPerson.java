@@ -47,6 +47,9 @@ public class InsuredPerson {
     private LocalDateTime effectiveAt;
     private LocalDateTime terminatedAt;
     private PricingSnapshot pricing;
+    /** 定价异常文案。空串 = 这一行的金额可信。对齐 Python 的 pricing_error：
+     * 列表是管理员发现问题的入口，定不出价时标红这一行，而不是 409 打挂整页。 */
+    private String pricingError = "";
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -157,4 +160,6 @@ public class InsuredPerson {
     @JsonUnwrapped
     public PricingSnapshot getPricing() { return pricing; }
     public void setPricing(PricingSnapshot v) { this.pricing = v; }
+    public String getPricingError() { return pricingError; }
+    public void setPricingError(String v) { this.pricingError = v == null ? "" : v; }
 }

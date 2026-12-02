@@ -91,7 +91,9 @@ public class PolicyPricingService {
         InsurancePlan plan = planMapper.findById(policy.getPlanId());
         if (plan == null) return null;
         AgentCommission relation = commissionMapper.findActiveRelation(policy.getEnterpriseId(), policy.getPlanId());
-        return pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, person.getOccupationClass()));
+        // 严格口径：这里算出来的是报表与历史回退用的真实金额。
+        return pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
+                plan, person.getOccupationClass(), PricingService.pricingSubjectFor(person.getName(), person.getId())));
     }
 
     public record Totals(double salePrice, double policyFloor, double totalCommission) {}
@@ -118,7 +120,9 @@ public class PolicyPricingService {
             InsuredPerson person = personMapper.findById(member.getPersonId());
             if (person == null) continue;
             double ratio = periodAmount(1.0, plan.getBillingMode(), range[0], range[1]);
-            PricingSnapshot snapshot = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, person.getOccupationClass()));
+            // 严格口径：当月计费名单，每一行都会变成向企业收的钱。
+            PricingSnapshot snapshot = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
+                    plan, person.getOccupationClass(), PricingService.pricingSubjectFor(person.getName(), person.getId())));
             rows.add(new BilledRow(snapshot, ratio));
             personIds.add(person.getId());
         }

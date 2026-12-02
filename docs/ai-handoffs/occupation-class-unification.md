@@ -28,6 +28,8 @@
   `web/src`、`tests/`、`docs/`、`knowledge/registry/db.md`
 - 明确不修改：`miniprogram/`（含已有他人未提交改动的 `project.config.json`）、
   `java-backend/`（规格列为 out of scope，其 Flyway 分叉自行维护）
+  ↑ **已被后续追加修正（2026-12-02）**：用户在主改动上线后另外点名要修 Java 孪生 bug，
+  所以 `java-backend/` 后来还是改了。见文末「已补完（2026-12-02）」一节。
 
 ## 公共文件与模块
 
@@ -87,7 +89,7 @@
   代表性脏值（`3类` / NULL / 空串 / 未知值 / `待定`），断言逐行规范化结果 + CHECK 落地
 - `[ ]` **真实 PostgreSQL 执行（硬门槛，未做）**：按 Demo/CLAUDE.md，新迁移合并前必须在真实
   PG 上跑一次带数据的 upgrade。本次由编排方在本地 PG 16 容器执行，不属本实现步骤
-- `[ ]` Java 测试：未跑（`java-backend/` 未改动）
+- `[x]` Java 测试：`mvn -B test` 25/25 绿（2026-12-02 补完 Java 孪生 bug 后）
 - `[ ]` 小程序检查/预览：未跑（`miniprogram/` 未改动，且其 `project.config.json`
   有他人未提交改动，本次完全未碰）
 - `[ ]` 权限反向测试：沿用既有 security/openapi smoke（未新增权限面）
@@ -180,9 +182,9 @@
   的 `_quoted()` 按 SQL 规则双写。今天词表里没有引号所以结果相同，但与「唯一来源」的
   声明相悖。收敛成 `core/occupation.py::sql_quoted_classes`，迁移脚本复用它。
 
-### ⚠️ 本次没修、但必须有人管的：Java 重写里有同一个 bug 的原样副本
+### ✅ 已补完（2026-12-02）：Java 重写里那份同一个 bug 的副本
 
-`java-backend/src/main/java/com/xbb/baojing/plan/PricingService.java:23-29`
+**原状**（`java-backend/.../plan/PricingService.java:23-29`）：
 
 ```java
 public double planPriceForClass(InsurancePlan plan, String occupationClass) {
@@ -194,17 +196,57 @@ public double planPriceForClass(InsurancePlan plan, String occupationClass) {
 }
 ```
 
-这正是本次在 Python 侧修掉的那个计费错误，一行不差。`java-backend` 是**并行的 Java
-重写、未上线**（本次改动没碰它，`mvn test` 14/14 仍绿），所以**今天不是生产计费错误**。
-但谁把 Java 后端切上生产，就会把这个错误原样带回来——而且 Java 侧还没有本次新加的三条
-CHECK（它走自己的 Flyway，`java-backend/src/main/resources/db/migration/V1__baseline.sql`
-里的 occupation_class 没有约束），所以连「脏值进不来」这道兜底都没有。
+这正是 Python 侧修掉的那个计费错误，一行不差。`java-backend` 是**并行的 Java 重写、
+未上线**，所以它从来不是生产计费错误；但只要有人把 Java 切上生产，错误就原样回来。
+2026-12-02 已按 Python 的口径补完，不再留给下一个人。
 
-本次刻意不修：改 Java 要连带它自己的测试与 Flyway 迁移故事，且会和 Alembic 抢同一个库
-的结构权（见 commit db49f19「拆掉 Java 生产 Flyway 的迁移对撞雷」）——这是一次独立的
-返工，不该挂在这次 run 上。**建议**：Java 切流前把 `planPriceForClass` 改成命中失败即
-报错（对齐 `backend/services/pricing.py::plan_price_for_class`），并把三条 CHECK 补进
-Flyway，否则定价口径两边不一致。
+**照搬了 Python 的「一张决策表、三个入口」**（`backend/services/pricing.py` 是权威）：
+
+| 入口 | 行为 | 用在哪 |
+| --- | --- | --- |
+| `planPriceForClass(plan, cls, subject)` | 严格：定不出价就抛 `PricingUnavailableException`（409） | 会落库 / 结算 / 对外发出的钱 |
+| `planPriceForClassDisplay(...)` | 返回 `PriceOrError`，逐行降级不炸整页 | 后台列表、导出 |
+| `planPriceClassError(...)` | 只要错误文案，不要价格 | 前置校验闸口 |
+
+关键一条：**产品完全没配分档价**（`countActiveTiers == 0`）是合法形态，走基准价；
+**配了分档价但缺这一档**才是错误。这一条区分就是旧实现缺的东西。
+
+新增：`common/OccupationClass.java`（Java 侧词表唯一来源，对齐
+`backend/core/occupation.py`）、`common/PricingUnavailableException.java`、
+`PlanTierMapper.countActiveTiers`、`InsuredPerson.pricingError`（序列化为
+`pricing_error`，与 `web/src/api/types.ts` 已有字段对齐）。
+
+8 个调用点逐个按 Python 的孪生位置定级，没有一刀切全严格——全严格会让一行坏数据打死
+整个后台列表页，正是 Python 刻意避开的那种失败。其中
+`EnrollmentController.rowFor` 定为严格，因为它喂的是 `/enrollment/email`，那是发给保司的件。
+
+**验证**：`mvn -B test` 25/25 绿（新增 `OccupationClassPricingTest` 11 条）。做过
+红→绿反验：把决策表第 4 行换成静默回落后，5 条测试立刻失败，其中
+`missingTierMustNotSilentlyReturnBasePrice` 报「缺分档价时竟然算出了价格 100.0」。
+
+**⚠️ 关于「把三条 CHECK 补进 Flyway」这条旧建议 —— 原文的说法要改正：**
+不能照字面做。生产的 Flyway **故意是关掉的**（`application.yml` prod profile
+`spring.flyway.enabled: false`，commit db49f19），生产那三条 CHECK 是 Alembic
+`b8f3c6d9e41a` 建的，已经在跑。所以新增的
+`V6__occupation_class_unify.sql` **只服务 dev profile 的本地 H2**，文件头已写明这件事。
+结构权威仍然只有 Python/Alembic 一个。
+
+V6 做了实跑验证（证据：`.orchestrate/verify/step-13-java-twin-flyway.log`）：
+全新库 V1→V6 全量通过；既有库到 V5 + 灌脏数据后增量跑 V6，`'3类'`→`'1-3类'`、
+野值与空值→`'待定'`、合法值不动，三条 CHECK 就位且确实拦得住 `'3类'`/`'待定'` 进定价表。
+
+**顺带修掉的既有问题**：`V5__p3b_id_number_crypto.sql` 的注释里写了 Flyway 占位符
+写法（美元号加花括号）。Flyway 的占位符替换在解析之前执行、**不跳过注释**，所以从 V5
+进来那天（commit 9cf57d9）起，dev profile 跑到 V5 就直接 `FlywayException` 挂掉——
+只是没人在那之后起过 Java 应用，所以一直没暴露。本次改掉注释措辞（纯注释，SQL 语义不变）。
+
+**仍然存在的口径差（记账，未修）**：Python 有
+`premium_account_view_or_error` 那种逐企业降级包装，Java 没有对应物，所以 Java 的
+报表 / 保单列表路径在定不出价时会直接 409，而不是单企业降级。Java 切流前要补。
+
+**另外**：`java-backend/data/baojing.mv.db`（7 月的本地 dev 库）停在 V3，且 V1 的
+checksum 与当前 V1 文件不符（V1 后来被改过），已无法增量迁移。谁要在本地起 Java 应用，
+先删掉这个文件重建。属本地残留，未动原文件。
 
 ### 复审提了、本次刻意不修的（留给人的决定 / 记账）
 

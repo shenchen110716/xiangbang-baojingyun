@@ -16,7 +16,10 @@
 --    等于永久丢号。真实数据的唯一安全路径是 Alembic a3c7e1b9d402：它先回填、
 --    再逐行校验「明文非空但 cipher 为空」为 0、确认后才 DROP。
 --    对应的风险在 application.yml 的 prod profile —— 那里的 Flyway 指着
---    ${DATABASE_URL}（和 Alembic 同一个库）且 baseline-on-migrate: true。
+--    和 Alembic 同一个库（datasource.url 取自 DATABASE_URL 环境变量）
+--    且 baseline-on-migrate: true。
+--    （注意：这段注释里不能出现「美元号加花括号」那种 Flyway 占位符写法。占位符
+--    替换发生在解析之前、不跳过注释，写了就会让本迁移直接解析失败。）
 --    Java 应用目前不部署；要部署，必须先把 prod profile 的 flyway 关掉
 --    （spring.flyway.enabled: false），否则两套迁移历史会在同一个库上对撞。
 

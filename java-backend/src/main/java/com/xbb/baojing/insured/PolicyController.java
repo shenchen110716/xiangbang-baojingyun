@@ -225,15 +225,21 @@ public class PolicyController {
             Sheet sheet = workbook.createSheet("保单人员明细");
             Row header = sheet.createRow(0);
             boolean enterpriseExport = "enterprise".equals(user.getRole());
+            // 末列「定价异常」：导出是管理员定位问题的入口之一，所以走展示口径——
+            // 定不出价的行照样导出（价格回落基准价），但在这一列写明原因，而不是
+            // 让整个导出 409 失败。对齐 Python routers/reports.py 的同名列。
             String[] cols = enterpriseExport
-                    ? new String[]{"保单号", "投保单位", "实际用工单位", "岗位", "职业类别", "被保险人", "身份证号", "保险公司", "保险方案", "实际销售价", "开始日期", "结束日期", "保单状态"}
-                    : new String[]{"保单号", "投保单位", "实际用工单位", "岗位", "职业类别", "被保险人", "身份证号", "保险公司", "保险方案", "保险原价", "总返佣比例", "总返佣金额", "保司结算底价", "平台利润", "销售最低价", "实际销售价", "业务员佣金", "开始日期", "结束日期", "保单状态"};
+                    ? new String[]{"保单号", "投保单位", "实际用工单位", "岗位", "职业类别", "被保险人", "身份证号", "保险公司", "保险方案", "实际销售价", "开始日期", "结束日期", "保单状态", "定价异常"}
+                    : new String[]{"保单号", "投保单位", "实际用工单位", "岗位", "职业类别", "被保险人", "身份证号", "保险公司", "保险方案", "保险原价", "总返佣比例", "总返佣金额", "保司结算底价", "平台利润", "销售最低价", "实际销售价", "业务员佣金", "开始日期", "结束日期", "保单状态", "定价异常"};
             for (int i = 0; i < cols.length; i++) header.createCell(i).setCellValue(cols[i]);
             int rowIdx = 1;
             for (InsuredPerson person : personMapper.findByPolicy(id)) {
                 WorkPosition position = person.getPositionId() != null ? positionMapper.findById(person.getPositionId()) : null;
                 ActualEmployer employer = position != null && position.getActualEmployerId() != null ? actualEmployerMapper.findById(position.getActualEmployerId()) : null;
-                PricingSnapshot pricing = plan != null ? pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, person.getOccupationClass())) : null;
+                PricingService.PriceOrError priced = plan != null
+                        ? pricingService.planPriceForClassDisplay(plan, person.getOccupationClass())
+                        : new PricingService.PriceOrError(0, "");
+                PricingSnapshot pricing = plan != null ? pricingService.snapshot(plan, relation, priced.price()) : null;
                 Row row = sheet.createRow(rowIdx++);
                 Object[] prefix = {policy.getPolicyNo(), enterprise != null ? enterprise.getName() : "",
                         employer != null ? employer.getName() : (position != null ? position.getActualEmployer() : ""),
@@ -248,7 +254,7 @@ public class PolicyController {
                             pricing != null ? pricing.getProfitAmount() : 0, pricing != null ? pricing.getMinimumSalePrice() : 0,
                             pricing != null ? pricing.getSalePrice() : 0, pricing != null ? pricing.getAgentCommissionAmount() : 0));
                 }
-                valueList.addAll(java.util.List.of(policy.getStartDate(), policy.getEndDate(), policy.getStatus()));
+                valueList.addAll(java.util.List.of(policy.getStartDate(), policy.getEndDate(), policy.getStatus(), priced.error()));
                 Object[] values = valueList.toArray();
                 for (int i = 0; i < values.length; i++) {
                     Object v = values[i];

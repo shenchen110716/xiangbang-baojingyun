@@ -148,7 +148,10 @@ public class PolicyMemberService {
 
         Policy policy = findOrCreatePolicy(person.getEnterpriseId(), plan.getId());
         AgentCommission relation = commissionMapper.findActiveRelation(person.getEnterpriseId(), plan.getId());
-        PricingSnapshot snapshot = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, person.getOccupationClass()));
+        // 严格口径：这张快照会落进 policy_members.rate_snapshot_json 并成为结算依据，
+        // 定不出价必须当场 409，绝不能按基准价先落一张错的快照。
+        PricingSnapshot snapshot = pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
+                plan, person.getOccupationClass(), PricingService.pricingSubjectFor(person.getName(), person.getId())));
 
         PolicyMember member = new PolicyMember();
         member.setPolicyId(policy.getId());

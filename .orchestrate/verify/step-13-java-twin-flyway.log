@@ -1,0 +1,62 @@
+===== Java 侧 Flyway V6 实跑验证 @ 2026-12-02T01:44Z =====
+注意：java-backend 未上线；prod profile 的 flyway enabled=false。
+本验证只针对 dev profile 的 H2，对生产库无影响（生产 CHECK 由 Alembic b8f3c6d9e41a 建立）。
+
+--- 场景 A：全新 H2，V1..V6 全量 ---
+===== 全新 H2 库：V1..V6 =====
+本次应用迁移数: 6
+  applied 1 baseline
+  applied 2 add position created by
+  applied 3 add policy document
+  applied 4 add recharge accounts
+  applied 5 p3b id number crypto
+  applied 6 occupation class unify
+-- schema 终值: 6 ✅
+-- 三条 CHECK 约束 --
+  ck_insured_people_occupation_class
+  ck_plan_tiers_occupation_class
+  ck_work_positions_occupation_class
+  共 3 条 ✅
+-- 定价表 plan_tiers --
+  ✅ 已废词「3类」：被 occupation_class 的 CHECK 拒绝
+  ✅ 「待定」进定价表：被 occupation_class 的 CHECK 拒绝
+  ✅ 空字符串：被 occupation_class 的 CHECK 拒绝
+  ✅ 合法档「4类」：正常写入
+  ✅ 合法档「1-3类」：正常写入
+  ✅ 合法档「超5类」：正常写入
+-- 业务表 work_positions（「待定」必须放行）--
+  ✅ 已废词「3类」：被 occupation_class 的 CHECK 拒绝
+  ✅ 「待定」进业务表：正常写入
+  ✅ 合法档「5类」：正常写入
+RESULT: PASS
+场景 A exit=0
+
+--- 场景 B：库到 V5 + 脏数据，再增量跑 V6 ---
+===== B1. 先迁到 V5（V6 之前的状态）=====
+  应用了 5 条，现在 schema=
+  5
+===== B2. 灌入脏数据（V6 必须能收拾掉）=====
+  已写入 work_positions 4 行（3类/二类/空/4类）、plan_tiers 2 行（3类/5类）
+===== B3. 增量跑 V6 =====
+  应用了 1 条
+    applied 6 occupation class unify
+===== B4. 脏数据被规整成什么 =====
+  ✅ '3类' 岗位 → ：1-3类
+  ✅ '二类' 野值 → ：待定
+  ✅ '' 空值 → ：待定
+  ✅ '4类' 不动 → ：4类
+  ✅ 定价表 '3类' → ：1-3类
+  ✅ 定价表 '5类' 不动 → ：5类
+===== B5. 约束就位、默认值已摘 =====
+  ✅ occupation_class 上的 CHECK 条数：3
+  ✅ work_positions.occupation_class 的 DEFAULT：null
+  ✅ 库里还剩多少 '3类'：0
+RESULT: PASS
+场景 B exit=0
+
+--- 顺带发现并修掉的既有问题 ---
+1. V5 的注释里写了 Flyway 占位符写法（美元号+花括号）。Flyway 的占位符替换在解析前执行、不跳过注释，
+   所以 dev profile 从 V5 加进来那天（commit 9cf57d9）起就跑不过 V5 —— 直接 FlywayException。
+   本次改掉注释措辞（纯注释改动，SQL 语义不变），V5 才第一次真的跑通。
+2. java-backend/data/baojing.mv.db（7月的本地 dev 库）停在 V3，且 V1 的 checksum 与当前 V1 文件不符
+   （V1 在那之后被改过）。它已无法增量迁移，开发者本地要先删掉这个文件重建。属既有本地残留，未改动原文件。

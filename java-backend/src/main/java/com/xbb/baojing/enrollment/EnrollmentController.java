@@ -101,7 +101,10 @@ public class EnrollmentController {
         WorkPosition position = p.getPositionId() != null ? positionMapper.findById(p.getPositionId()) : null;
         InsurancePlan plan = position != null && position.getPlanId() != null ? planMapper.findById(position.getPlanId()) : null;
         AgentCommission relation = plan != null ? commissionMapper.findActiveRelation(p.getEnterpriseId(), plan.getId()) : null;
-        PricingSnapshot pricing = plan != null ? pricingService.snapshot(plan, relation, pricingService.planPriceForClass(plan, p.getOccupationClass())) : null;
+        // 严格口径：rowFor 同时喂 /enrollment/export 与 /enrollment/email——后者把这些
+        // 行发给保险公司。错价一旦发出去就撤不回来，所以这条路绝不用展示口径降级。
+        PricingSnapshot pricing = plan != null ? pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
+                plan, p.getOccupationClass(), PricingService.pricingSubjectFor(p.getName(), p.getId()))) : null;
         PolicyMember latestMember = policyMemberMapper.findLatestForPerson(p.getId());
         return new String[]{
                 enterprise != null ? enterprise.getName() : "",
