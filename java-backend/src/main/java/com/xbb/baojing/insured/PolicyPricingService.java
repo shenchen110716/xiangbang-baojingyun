@@ -2,6 +2,7 @@ package com.xbb.baojing.insured;
 
 import com.xbb.baojing.agent.AgentCommission;
 import com.xbb.baojing.agent.AgentCommissionMapper;
+import com.xbb.baojing.common.PricingUnavailableException;
 import com.xbb.baojing.plan.InsurancePlan;
 import com.xbb.baojing.plan.InsurancePlanMapper;
 import com.xbb.baojing.plan.PricingService;
@@ -78,6 +79,26 @@ public class PolicyPricingService {
         return totals(policy).salePrice();
     }
 
+    /** 逐企业降级的探针：这家企业只要有一个人定不出价，就把那一句话交出来，
+     * 而不是让 409 冒到整张首页上去 —— 镜像 Python 的 premium_account_view_or_error
+     * （backend/services/policies.py:102）。
+     *
+     * <p>返回空串表示这家企业的保费可以照常算。非空时调用方必须把这家企业的保费
+     * 数字按「算不出来」处理（整行不出，或出 null），**绝不能当 0 汇总进去** ——
+     * 掺一个猜出来的数字比缺这一家更糟。
+     *
+     * <p>只吞 PricingUnavailableException：别的异常是真故障，照常抛。 */
+    public String enterprisePricingError(List<Policy> activePolicies) {
+        for (Policy policy : activePolicies) {
+            try {
+                calculatedPremium(policy);
+            } catch (PricingUnavailableException e) {
+                return e.getMessage();
+            }
+        }
+        return "";
+    }
+
     /** Historical report fallback for legacy PolicyMember rows that predate
      * rate_snapshot_json. New rows always use their frozen snapshot instead. */
     public double salePriceFor(Policy policy, InsuredPerson person) {
@@ -94,6 +115,22 @@ public class PolicyPricingService {
         // 严格口径：这里算出来的是报表与历史回退用的真实金额。
         return pricingService.snapshot(plan, relation, pricingService.planPriceForClass(
                 plan, person.getOccupationClass(), PricingService.pricingSubjectFor(person.getName(), person.getId())));
+    }
+
+    public record SnapshotOrError(PricingSnapshot snapshot, String error) {}
+
+    /** pricingFor 的非严格口径版本，给「一行定不出价不该让整张报表 409」的地方用 ——
+     * 镜像 Python 的 _member_prices（backend/routers/reports.py:55）走的
+     * plan_price_for_class_display 分支。
+     *
+     * <p>snapshot 为 null 表示方案已不存在（与 pricingFor 一致）；error 非空表示这一行的
+     * 单价是拿基准价顶上的，调用方必须把这句话显式带到行里和导出列里，而不是静默充数。 */
+    public SnapshotOrError pricingForDisplay(Policy policy, InsuredPerson person) {
+        InsurancePlan plan = planMapper.findById(policy.getPlanId());
+        if (plan == null) return new SnapshotOrError(null, "");
+        AgentCommission relation = commissionMapper.findActiveRelation(policy.getEnterpriseId(), policy.getPlanId());
+        PricingService.PriceOrError priced = pricingService.planPriceForClassDisplay(plan, person.getOccupationClass());
+        return new SnapshotOrError(pricingService.snapshot(plan, relation, priced.price()), priced.error());
     }
 
     public record Totals(double salePrice, double policyFloor, double totalCommission) {}

@@ -124,7 +124,8 @@ public class ReportsController {
                                    double unitTotalCommission, double unitAgentCommission, LocalDateTime coverageStart,
                                    LocalDateTime coverageEnd, LocalDate periodStart, LocalDate periodEnd,
                                    long activeDays, double premiumAmount, double settlementAmount,
-                                   double commissionAmount, double agentCommissionAmount) {}
+                                   double commissionAmount, double agentCommissionAmount,
+                                   String pricingError) {}
 
     public record PremiumDetailReport(String startDate, String endDate, String asOfDate,
                                       double totalPremium, double totalSettlement, double totalCommission, double totalAgentCommission,
@@ -159,20 +160,28 @@ public class ReportsController {
         return total;
     }
 
-    private record MemberPrices(double salePrice, double policyFloorPrice, double totalCommission, double agentCommission) {}
+    private record MemberPrices(double salePrice, double policyFloorPrice, double totalCommission,
+                                double agentCommission, String pricingError) {}
 
+    /** 四个单价 + 定价异常文案（空串表示正常）—— 镜像 backend/routers/reports.py:55。
+     *
+     * <p>有冻结快照时用快照（那是参保当时的权威价，不重算），所以快照完整的行永远没有
+     * 定价异常。只有快照缺键、必须现算的分支才会碰职业类别，那条分支走非严格口径：
+     * 这份报表既渲染成交互式 JSON 行，也导出成 xlsx，两边都把异常显式带出来，
+     * 而不是静默按基准价充数，更不是让一个人的职业类别待定就把整份报表 409 掉。 */
     private MemberPrices memberPrices(PolicyMember member, Policy policy, InsuredPerson person) {
         try {
             var node = objectMapper.readTree(member.getRateSnapshotJson());
             if (node.has("sale_price") && node.has("policy_floor_price") && node.has("total_commission_amount") && node.has("agent_commission_amount")) {
                 return new MemberPrices(node.get("sale_price").asDouble(), node.get("policy_floor_price").asDouble(),
-                        node.get("total_commission_amount").asDouble(), node.get("agent_commission_amount").asDouble());
+                        node.get("total_commission_amount").asDouble(), node.get("agent_commission_amount").asDouble(), "");
             }
         } catch (Exception ignored) {}
-        var pricing = policyPricingService.pricingFor(policy, person);
-        return pricing != null
-                ? new MemberPrices(pricing.getSalePrice(), pricing.getPolicyFloorPrice(), pricing.getTotalCommissionAmount(), pricing.getAgentCommissionAmount())
-                : new MemberPrices(policy.getPremium(), 0, 0, 0);
+        var priced = policyPricingService.pricingForDisplay(policy, person);
+        return priced.snapshot() != null
+                ? new MemberPrices(priced.snapshot().getSalePrice(), priced.snapshot().getPolicyFloorPrice(),
+                        priced.snapshot().getTotalCommissionAmount(), priced.snapshot().getAgentCommissionAmount(), priced.error())
+                : new MemberPrices(policy.getPremium(), 0, 0, 0, "");
     }
 
     @GetMapping("/reports/premium-details")
@@ -236,7 +245,8 @@ public class ReportsController {
                     billingMode, PricingService.amount(prices.salePrice()), platformView ? PricingService.amount(prices.policyFloorPrice()) : 0,
                     platformView ? PricingService.amount(prices.totalCommission()) : 0, platformView ? PricingService.amount(prices.agentCommission()) : 0,
                     member.getEffectiveAt(), member.getTerminatedAt(), periodStart, periodEnd, activeDays, premium,
-                    platformView ? settlement : 0, platformView ? commission : 0, platformView ? agentCommission : 0));
+                    platformView ? settlement : 0, platformView ? commission : 0, platformView ? agentCommission : 0,
+                    prices.pricingError()));
         }
         double totalPremium = PricingService.amount(rows.stream().mapToDouble(PremiumDetailRow::premiumAmount).sum());
         double totalSettlement = platformView ? PricingService.amount(rows.stream().mapToDouble(PremiumDetailRow::settlementAmount).sum()) : 0;
@@ -262,6 +272,8 @@ public class ReportsController {
                 columns.add(5, "业务员");
                 columns.addAll(List.of("保司结算底价", "保司结算金额", "总返佣单价", "总返佣金额", "业务员佣金单价", "业务员佣金金额"));
             }
+            // 「定价异常」追加在末列，与 Python 口径一致（既有列序一个都不动）。
+            columns.add("定价异常");
             Row header = sheet.createRow(0);
             for (int i = 0; i < columns.size(); i++) header.createCell(i).setCellValue(columns.get(i));
             int rowIndex = 1;
@@ -271,6 +283,7 @@ public class ReportsController {
                     values.add(5, detail.agentName());
                     values.addAll(List.of(detail.unitPolicyFloorPrice(), detail.settlementAmount(), detail.unitTotalCommission(), detail.commissionAmount(), detail.unitAgentCommission(), detail.agentCommissionAmount()));
                 }
+                values.add(detail.pricingError());
                 Row row = sheet.createRow(rowIndex++);
                 for (int i = 0; i < values.size(); i++) {
                     Object value = values.get(i);

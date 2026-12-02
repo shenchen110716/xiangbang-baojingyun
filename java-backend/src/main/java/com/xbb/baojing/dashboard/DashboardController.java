@@ -4,6 +4,7 @@ import com.xbb.baojing.agent.AgentCommission;
 import com.xbb.baojing.agent.AgentCommissionMapper;
 import com.xbb.baojing.claim.ClaimMapper;
 import com.xbb.baojing.common.InternalPricingFilter;
+import com.xbb.baojing.common.PricingErrors;
 import com.xbb.baojing.common.User;
 import com.xbb.baojing.enterprise.Enterprise;
 import com.xbb.baojing.enterprise.EnterpriseMapper;
@@ -74,7 +75,8 @@ public class DashboardController {
     public record DashboardData(String portal, long enterprises, long people, long activePeople, long activePolicies,
                                  long pendingEnterprises, long pendingPeople, long claimsOpen,
                                  List<RechargeService.PremiumAccountRow> premiumAccounts,
-                                 double usageBalance, List<BalanceAlert> balanceAlerts) {}
+                                 double usageBalance, List<String> premiumPricingErrors,
+                                 List<BalanceAlert> balanceAlerts) {}
 
     @GetMapping("/dashboard")
     public DashboardData dashboard(User user) {
@@ -87,12 +89,21 @@ public class DashboardController {
         // account_id -> running total, mirrors Python's premium_agg dict so a collection
         // account shared across multiple enterprises sums to one row, not one per enterprise.
         Map<Integer, RechargeService.PremiumAccountRow> premiumAgg = new LinkedHashMap<>();
+        // 定价异常的企业不参与保费账户汇总（汇总里掺一个猜出来的数字比缺这一家更糟），
+        // 但异常本身必须随返回体上浮，否则这家企业就从总览里无声消失了。
+        List<String> premiumPricingErrors = new ArrayList<>();
         for (Enterprise ent : enterprises) {
             long activeCount = personMapper.search(ent.getId(), null).stream().filter(p -> Set.of("active", "pending").contains(p.getStatus())).count();
             double dailyUsage = activeCount * (ent.getUsageFeeDaily() > 0 ? ent.getUsageFeeDaily() : 0.1);
             List<Policy> activePolicies = policyMapper.search(ent.getId()).stream().filter(p -> "active".equals(p.getStatus())).toList();
 
-            for (RechargeService.PremiumAccountRow row : rechargeService.premiumAccountsForEnterprise(ent.getId())) {
+            String pricingError = policyPricingService.enterprisePricingError(activePolicies);
+            if (!pricingError.isEmpty()) {
+                premiumPricingErrors.add(ent.getName() + "：" + PricingErrors.forViewer(pricingError, user, ent.getId()));
+            }
+
+            for (RechargeService.PremiumAccountRow row : pricingError.isEmpty()
+                    ? rechargeService.premiumAccountsForEnterprise(ent.getId()) : List.<RechargeService.PremiumAccountRow>of()) {
                 Set<String> insurerSet = new HashSet<>(row.insurers());
                 double dailyPremium = 0;
                 for (Policy policy : activePolicies) {
@@ -131,7 +142,8 @@ public class DashboardController {
         double usageBalance = enterprises.stream().mapToDouble(Enterprise::getUsageBalance).sum();
 
         return new DashboardData("enterprise".equals(user.getRole()) ? "enterprise" : "admin", enterprises.size(), people.size(),
-                activePeople, activePolicies, pendingEnterprises, pendingPeople, claimsOpen, new ArrayList<>(premiumAgg.values()), usageBalance, alerts);
+                activePeople, activePolicies, pendingEnterprises, pendingPeople, claimsOpen, new ArrayList<>(premiumAgg.values()),
+                usageBalance, premiumPricingErrors, alerts);
     }
 
     public record ScreenProduct(int planId, String insurer, String product, long insuredCount, long enterpriseCount,

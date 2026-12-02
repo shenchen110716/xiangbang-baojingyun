@@ -240,9 +240,43 @@ V6 做了实跑验证（证据：`.orchestrate/verify/step-13-java-twin-flyway.l
 进来那天（commit 9cf57d9）起，dev profile 跑到 V5 就直接 `FlywayException` 挂掉——
 只是没人在那之后起过 Java 应用，所以一直没暴露。本次改掉注释措辞（纯注释，SQL 语义不变）。
 
-**仍然存在的口径差（记账，未修）**：Python 有
-`premium_account_view_or_error` 那种逐企业降级包装，Java 没有对应物，所以 Java 的
-报表 / 保单列表路径在定不出价时会直接 409，而不是单企业降级。Java 切流前要补。
+**原记的口径差已补完（2026-12-03）**：当初记的是「Python 有
+`premium_account_view_or_error` 那种逐企业降级包装，Java 没有对应物」。补的时候发现
+**不能原样搬**：Java 的 `RechargeService.PremiumAccountRow` 只有 `balance`，从不算
+consumed/available，所以它根本不调定价、也不可能 409 —— 把那个包装函数搬过来就是一段
+死代码。真正会 409 的是 `DashboardController` 自己那层 per-policy `calculatedPremium`
+循环，和 `ReportsController.memberPrices` 的现算分支。所以做的是逐个站点对照：
+
+| Java 站点 | 处置 | Python 对照 |
+|---|---|---|
+| `DashboardController` 逐企业保费燃烧率 | **逐企业降级**：`PolicyPricingService.enterprisePricingError()` 先把这家的在保保单过一遍，有异常就不出这家的保费账户行、不汇总余额，文案挂到 `DashboardData.premiumPricingErrors` | `routers/dashboard.py:50` |
+| `DashboardController.screenProducts` 方案汇总 | **保持严格** | `dashboard.py:107` 同样严格 |
+| `ReportsController.memberPrices` / `premiumDetails` | **逐行降级**：现算分支走 `PolicyPricingService.pricingForDisplay()`，`PremiumDetailRow` 末尾加 `pricingError`，xlsx 导出末列加「定价异常」 | `reports.py:55` `_member_prices`、`:233-241` 导出列 |
+| `PolicyController` 保单列表 | **保持严格** | `reports.py:199` 同样严格 |
+
+两处要注意的实现细节：
+
+- **降级只能跳保费那一段，不能 `continue` 整家企业。** Python 的平台使用费预警在
+  `account_rows` 循环之外，降级时照常产出；Java 原来是一个 for 循环贯穿两件事，
+  用 `continue` 会把使用费预警一起吞掉。现在是把空列表喂给那一个循环。
+- **文案分级在 Java 比 Python 更紧，是刻意的。** Python 的 `/dashboard` 带
+  `require_role("admin","enterprise")`，所以那边直接上浮原文就已经安全；Java 的
+  `DashboardController.dashboard` **没有** `Rbac.requireRole`（既存口径差，不是这次引入的），
+  业务员/保司登录后也能打到。所以 Java 这条路一律过新增的 `common/PricingErrors.java`：
+  admin 与本单位用户拿到的文案与 Python 逐字一致，Python 根本不放进来的角色拿到的是
+  不含姓名的通用文案。只会更紧，不会更松。逐行那条刻意**不**分级，与 Python 一致 ——
+  那句话本身不含姓名，而行里本来就有「被保险人」列。
+
+证据：`.orchestrate/verify/step-15-java-per-enterprise-degrade.log`。
+`mvn -B test` 37/37 绿（门槛从 25 升到 37），三个守卫逐个做过红→绿变异自检。
+`web/` 不用改：Jackson 全局 SNAKE_CASE 产出的 `premium_pricing_errors` /
+`pricing_error` 正是 `web/src/api/types.ts:478` 与
+`web/src/views/dashboard/HomeView.vue:217` 已经在消费的字段名。
+
+**补的时候新发现的一个独立缺口（记账，未修，与定价无关）**：Java 的账务报表
+（`ReportsController` 的 billing 路径）完全没有 consumed / available 概念 ——
+Python 的 `reports.py:263-269` 会按企业算出已消耗与可用余额并在定价异常时整行出 null，
+Java 侧没有这部分功能。这不是定价 bug，是 Java 重写本身没做完。Java 切流前要补。
 
 **另外**：`java-backend/data/baojing.mv.db`（7 月的本地 dev 库）停在 V3，且 V1 的
 checksum 与当前 V1 文件不符（V1 后来被改过），已无法增量迁移。谁要在本地起 Java 应用，
