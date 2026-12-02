@@ -128,3 +128,7 @@
 {"e":"step","run":"r-20261203-mp-gap-review","n":1,"status":"done","title":"查清小程序落后线上多少","evidence":".orchestrate/verify/step-17-miniprogram-gap-review.log 与 step-17-repro-masked-id-edit.py；接口 72 条全部对得上；查出 P0 企业账号改不动已有员工（网页端同病，已端到端复现 HTTP 400）、P1 小程序把定价异常的 null 余额显示成 0.00 且不拦开票、P2 停保日期用 UTC 算、P3 两处展示差异；未改动 miniprogram 任何文件"}
 {"e":"step","run":"r-20261203-mp-gap-review","n":2,"title":"修掉企业账号改不动员工的故障","status":"done","evidence":".orchestrate/verify/step-18-p0-fix-regression.log（红→绿已验；邻域 6 个测试全绿）"}
 {"e": "run_end", "run": "r-20261203-mp-gap-review", "status": "done", "summary": "复查完成，4 级缺口清单与复现脚本就绪；P0（企业账号改不动员工）已在服务端修好并补上回归红线（红→绿已验），上生产待用户点头；P1–P3 在 miniprogram/ 内，按约定未碰"}
+{"e":"run_start","run":"r-20261203-deploy-p0","intent":"把企业账号改不动员工的修复发到线上，并把小程序那两个缺口的代码补上"}
+{"e":"step","run":"r-20261203-deploy-p0","n":1,"title":"补上小程序的定价异常与停保日缺口","status":"done","evidence":"commit babf9e6；tests/miniprogram_billing_pricing_error_test.py 与 tests/miniprogram_local_date_test.py 各自红→绿；65 个 *_test.py 全绿；未上传未送审"}
+{"e":"step","run":"r-20261203-deploy-p0","n":2,"title":"把修复发到线上并重启","status":"done","evidence":".orchestrate/verify/deploy-prod.log（babf9e6 段）：rsync -c 证明线上==本地，重启 2203159→2212355，中断≈2秒，9 项重启后检查全过"}
+{"e":"run_end","run":"r-20261203-deploy-p0","status":"done","summary":"P0 已上线（babf9e6，00:13 CST，中断约 2 秒，9 项检查全过）；小程序 P1/P2 代码已修并回归，发版待账号所有人在微信公众平台操作"}
