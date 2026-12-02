@@ -40,20 +40,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_f4_pricing_error_is_rendered_everywhere() -> None:
-    """F4：pricing_error 原来只有 1/3 处前端消费者。三个页面必须各自把它渲染出来。
+    """F4：pricing_error 原来只有 1/3 处前端消费者。每个前端消费者都必须把它渲染出来。
 
     宽松档被允许回落基准价的唯一对价就是这个红字标记。后端返回了、前端不显示，等于
     回到了"静默少收"——只是这次是前端静默的。
     """
+    # 2026-12-03 补第四个消费者：小程序的「资金与发票」页。原来这里只列了三个电脑端
+    # 页面，小程序被漏在清单外——于是它把 null 余额渲染成 ¥0.00 一直没人发现。
+    # 清单必须覆盖所有前端消费者，少一个就等于留一个静默少收的出口。
     required = {
-        "web/src/views/insured/WorkersView.vue": "参保人列表",
-        "web/src/views/reports/ReportsView.vue": "保费明细报表",
-        "web/src/views/policies/PolicyListView.vue": "保单列表",
+        "web/src/views/insured/WorkersView.vue": ("参保人列表", "row.pricing_error"),
+        "web/src/views/reports/ReportsView.vue": ("保费明细报表", "row.pricing_error"),
+        "web/src/views/policies/PolicyListView.vue": ("保单列表", "row.pricing_error"),
+        "miniprogram/pages/billing/billing.wxml": ("小程序资金与发票", "item.pricing_error"),
     }
-    missing = [f"{path}（{label}）" for path, label in required.items()
-               if "row.pricing_error" not in (ROOT / path).read_text(encoding="utf-8")]
+    missing = [f"{path}（{label}）" for path, (label, token) in required.items()
+               if token not in (ROOT / path).read_text(encoding="utf-8")]
     assert not missing, "这些页面没有消费后端返回的 pricing_error：" + "、".join(missing)
-    print("  F4 三个页面都渲染了 pricing_error")
+    print(f"  F4 {len(required)} 个前端消费者都渲染了 pricing_error")
 
 
 def test_f6_plan_range_options_match_production() -> None:

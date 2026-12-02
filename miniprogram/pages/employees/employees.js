@@ -146,8 +146,7 @@ Page({
   // 网页端 WorkersView 的批量停保同一套接口。
   startSelect() {
     if (!this.requireLogin()) return;
-    const stopDate = new Date(); stopDate.setDate(stopDate.getDate() + 1);
-    const minStopDate = stopDate.toISOString().slice(0, 10);
+    const minStopDate = app.localDate(1);
     // 停保只对"在保"的人有意义，进勾选模式时把状态筛选默认切到"在保"，
     // 列表直接收窄成可选范围，不用用户自己再点一次筛选 chip。
     this.setData({ selectMode: 'stopped', selectedIds: [], stopDate: minStopDate, minStopDate, status: 'active' });

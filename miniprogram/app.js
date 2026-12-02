@@ -198,6 +198,16 @@ App({
     return { title: '响帮帮无忧保｜企业员工保障服务', path: `${path}${suffix}` };
   },
 
+  // 日期选择器的 min/value 都是"本地自然日"语义。toISOString() 给的是 UTC 日期，
+  // 北京时间 00:00-07:59 操作时 UTC 还在前一天，算出来的"最早可选日"会少一天
+  // （变成今天而不是明天），正好是后端必拒的输入。一律用本地日期分量拼。
+  localDate(offsetDays = 0) {
+    const date = new Date();
+    if (offsetDays) date.setDate(date.getDate() + offsetDays);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  },
+
   statusText(value) {
     return ({ pending: '待审核', active: '在保', stopped: '已停保', draft: '未参保', paused: '已暂停', approved: '已通过', rejected: '已驳回', supplement: '待补材料', reported: '已报案', collecting: '材料收集中', submitted: '已提交保司', insurer_review: '保司审核中', paid: '已赔付', closed: '已结案' })[value] || value || '未知';
   },

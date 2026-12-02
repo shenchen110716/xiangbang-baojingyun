@@ -75,8 +75,7 @@ Page({
     // 兜底，提前拦掉最常见的"选今天/选过去"这类必然被后端拒绝的输入；后端
     // 仍然是最终权威，真正精确的规则（比如按生效时间算的 24 小时）还是由
     // 提交时的校验兜底。
-    const minTerminatedDate = new Date(); minTerminatedDate.setDate(minTerminatedDate.getDate() + 1);
-    this.setData({ id, minTerminatedDate: minTerminatedDate.toISOString().slice(0, 10) });
+    this.setData({ id, minTerminatedDate: app.localDate(1) });
     if (!id) this.refreshDraftCount();
     Promise.all([app.request('/enterprises'), app.request('/positions'), app.request('/plans'), id ? app.request('/insured') : Promise.resolve([])])
       .then(([enterprises, allPositions, plans, people]) => {

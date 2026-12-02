@@ -109,3 +109,22 @@
 {"e": "step", "run": "r-20261202-java-twin", "n": 1, "status": "dispatched", "title": "修掉 Java 版的静默按基准价收费"}
 {"e": "step", "run": "r-20261202-java-twin", "n": 1, "status": "done", "title": "修掉 Java 版的静默按基准价收费", "verdict": "passed", "evidence": "mvn -B test 25/25 绿（新增 OccupationClassPricingTest 11 条）；红→绿反验：把决策表第 4 行换成静默回落后 5 条测试失败，含 missingTierMustNotSilentlyReturnBasePrice「缺分档价时竟然算出了价格 100.0」，恢复后复绿。Flyway V6 实跑证据见 .orchestrate/verify/step-13-java-twin-flyway.log（全新库 V1→V6 全量 PASS；既有库到 V5 灌脏数据后增量跑 V6 PASS，'3类'→'1-3类'、野值/空→'待定'、三条 CHECK 确实拦住 '3类'/'待定' 进定价表）。"}
 {"e": "run_end", "run": "r-20261202-java-twin", "status": "done", "note": "Java 侧已按 Python 的「一张决策表、三个入口」补完，8 个调用点逐个定级（严格/逐行降级/只取错误文案）。顺带修掉既有缺陷：V5 注释里的 Flyway 占位符写法让 dev profile 从 commit 9cf57d9 起就跑不过 V5。仍存的口径差：Java 没有 Python 的 premium_account_view_or_error 逐企业降级，报表/保单列表会直接 409，Java 切流前要补。生产未受影响（java-backend 未部署，prod Flyway enabled=false）。"}
+{"e": "run_start", "run": "r-20261203-parity-and-disk", "intent": "补上 Java 的逐企业降级（一家定不出价不再拖垮整页），并清理生产机磁盘且让它不再长回来。", "note": "用户 2026-12-03 同时授权两件。磁盘最大头是同机其他产品的日志，且无 logrotate 规则。"}
+{"e": "step", "run": "r-20261203-parity-and-disk", "n": 1, "status": "dispatched", "title": "清理生产机磁盘并加上自动轮转"}
+{"e": "step", "run": "r-20261203-parity-and-disk", "n": 1, "status": "done", "title": "清理生产机磁盘并加上自动轮转", "verdict": "passed", "evidence": "根分区 88% -> 78%（4.6G -> 8.5G 可用），释放约 4GB。证据 .orchestrate/verify/step-14-prod-disk-cleanup.log。做法：apt 缓存 114M->28K；journal 774M->172M 并设 SystemMaxUse=200M；三个其他产品的巨型日志各保留最近 50MB 原地截断。关键修正：发现持有进程是非 O_APPEND（fdinfo flags=0100001）且偏移停在旧位置，截断会造成空洞，已把保留内容搬到偏移之前使表观大小与偏移对齐（三个文件均 ✅ 对齐，实占各 51M）。logrotate 规则经判断本身有害（copytruncate 不探测空洞，会复制 2.8GB 表观大小）已撤下，改留 .disabled 说明文件。健康检查：三个进程未重启仍在跑，本产品 active + HTTP 200。"}
+{"e": "step", "run": "r-20261203-parity-and-disk", "n": 2, "status": "dispatched", "title": "补上一家企业定不出价不拖垮整页"}
+{"e":"step","run":"r-20261203-parity-and-disk","n":2,"status":"done","title":"补上一家企业定不出价不拖垮整页","evidence":".orchestrate/verify/step-15-java-per-enterprise-degrade.log；mvn -B test 37/37 绿（门槛 25→37），三处守卫各做过红→绿变异自检"}
+{"e":"run_end","run":"r-20261203-parity-and-disk","status":"done","summary":"Java 侧补上逐企业/逐行定价降级（逐站点对照 Python，不搬包装函数）；生产机磁盘 88%→78%"}
+{"e":"run_start","run":"r-20261203-logrotate","intent":"给生产机上三个没有轮转的巨型日志装上自动轮转，让磁盘不再被日志填满"}
+{"e":"step","run":"r-20261203-logrotate","n":1,"status":"dispatched","title":"日志自动轮转，磁盘不再被填满"}
+{"e":"step","run":"r-20261203-logrotate","n":1,"status":"done","title":"日志自动轮转，磁盘不再被填满","evidence":".orchestrate/verify/step-16-prod-logrotate.log；三个服务重启后 fd 实测含 O_APPEND，logrotate -f 端到端跑通（50MB→0+压缩归档），logs 目录 210M→70M，磁盘 78%，本产品与三个服务 HTTP 均对上基线"}
+{"e":"run_end","run":"r-20261203-logrotate","status":"done","summary":"轮转已启用并当场验证；另外 5 个 jar 与 oidc 未动，三项发现留给用户决定"}
+{"e":"run_start","run":"r-20261203-deploy-restart","intent":"按用户指令发布生产版并重启线上服务，确认线上跑的就是最新代码"}
+{"e":"step","run":"r-20261203-deploy-restart","n":1,"status":"dispatched","title":"发布生产版并重启线上服务"}
+{"e":"step","run":"r-20261203-deploy-restart","n":1,"status":"done","title":"发布生产版并重启线上服务","evidence":".orchestrate/verify/deploy-prod.log（2026-12-02T23:38 段）；rsync -c 校验和证明 backend/web·dist/alembic.ini 线上与本地零差异，alembic 已在 head，服务 PID 1971922→2203159、中断约 3 秒，重启后 is-active/本地 200/docs 200/bx.xbbzp.com 200+SPA/openapi.json 200/错密码 401、日志异常 0、数据与 3 张 CHECK 约束均与部署前一致"}
+{"e":"run_end","run":"r-20261203-deploy-restart","status":"done","summary":"代码层面是确认性空操作（两个新提交只动未上线的 java-backend），服务已重启并全项验证通过"}
+{"e":"run_start","run":"r-20261203-mp-gap-review","intent":"复查小程序和线上系统之间的功能缺口，列出该补什么"}
+{"e":"step","run":"r-20261203-mp-gap-review","n":1,"status":"dispatched","title":"查清小程序落后线上多少"}
+{"e":"step","run":"r-20261203-mp-gap-review","n":1,"status":"done","title":"查清小程序落后线上多少","evidence":".orchestrate/verify/step-17-miniprogram-gap-review.log 与 step-17-repro-masked-id-edit.py；接口 72 条全部对得上；查出 P0 企业账号改不动已有员工（网页端同病，已端到端复现 HTTP 400）、P1 小程序把定价异常的 null 余额显示成 0.00 且不拦开票、P2 停保日期用 UTC 算、P3 两处展示差异；未改动 miniprogram 任何文件"}
+{"e":"step","run":"r-20261203-mp-gap-review","n":2,"title":"修掉企业账号改不动员工的故障","status":"done","evidence":".orchestrate/verify/step-18-p0-fix-regression.log（红→绿已验；邻域 6 个测试全绿）"}
+{"e": "run_end", "run": "r-20261203-mp-gap-review", "status": "done", "summary": "复查完成，4 级缺口清单与复现脚本就绪；P0（企业账号改不动员工）已在服务端修好并补上回归红线（红→绿已验），上生产待用户点头；P1–P3 在 miniprogram/ 内，按约定未碰"}
