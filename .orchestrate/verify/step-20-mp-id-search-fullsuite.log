@@ -1,0 +1,74 @@
+=== 全仓回归：for f in tests/*_test.py; do python3 "$f"; done ===
+2026-12-03 20:06:15 AEDT  分支 thread/t-wesg  基线 fe1ca96
+（注：本线程是 Demo 的独立 worktree，web/dist 属 gitignore 的构建产物，已从主 checkout 拷入——
+  缺它时 backend/app.py:162 在 import 期就 mount 失败，42 个用到后端的测试会整片变红，与本次改动无关。）
+PASS  tests/actual_employer_credit_code_test.py
+PASS  tests/agent_portal_api_test.py
+PASS  tests/agent_portal_leakage_test.py
+PASS  tests/agent_pricing_visibility_test.py
+PASS  tests/agent_settlement_model_test.py
+PASS  tests/agent_settlement_service_test.py
+PASS  tests/batch_owner_only_test.py
+PASS  tests/claim_policy_fields_test.py
+PASS  tests/cross_runtime_contract_test.py
+PASS  tests/cross_subject_exposure_test.py
+PASS  tests/cross_tenant_isolation_test.py
+PASS  tests/dashboard_usage_daily_rate_test.py
+PASS  tests/employer_scope_model_test.py
+PASS  tests/employer_scope_service_test.py
+PASS  tests/employment_fact_service_test.py
+PASS  tests/employment_import_test.py
+PASS  tests/employment_integration_test.py
+PASS  tests/employment_matching_test.py
+PASS  tests/employment_model_test.py
+PASS  tests/enroll_payment_test.py
+PASS  tests/enroll_review_test.py
+PASS  tests/enroll_submit_test.py
+PASS  tests/enterprise_admin_owner_test.py
+PASS  tests/enterprise_owner_backfill_test.py
+PASS  tests/frontend_routes_test.py
+PASS  tests/id_number_test.py
+PASS  tests/insured_cross_enterprise_uniqueness_test.py
+PASS  tests/insured_draft_enroll_test.py
+PASS  tests/insured_validation_gaps_test.py
+PASS  tests/insurer_admin_test.py
+PASS  tests/insurer_claims_scope_test.py
+PASS  tests/insurer_flag_test.py
+PASS  tests/insurer_invoices_scope_test.py
+PASS  tests/insurer_policy_upload_scope_test.py
+PASS  tests/insurer_positions_scope_test.py
+PASS  tests/insurer_profile_test.py
+PASS  tests/insurer_rbac_test.py
+PASS  tests/insurer_settlement_test.py
+PASS  tests/invoice_titles_test.py
+PASS  tests/masked_id_number_edit_test.py
+PASS  tests/miniprogram_billing_pricing_error_test.py
+PASS  tests/miniprogram_local_date_test.py
+PASS  tests/miniprogram_masked_id_search_test.py
+PASS  tests/occupation_class_constraint_test.py
+PASS  tests/occupation_class_pricing_test.py
+PASS  tests/occupation_class_rework_test.py
+PASS  tests/occupation_class_single_source_test.py
+PASS  tests/operator_phone_unique_test.py
+PASS  tests/outbox_wiring_test.py
+PASS  tests/plan_image_test.py
+PASS  tests/plan_tiers_http_contract_test.py
+PASS  tests/plan_tiers_pricing_test.py
+PASS  tests/policy_export_fix_test.py
+PASS  tests/position_employer_lock_test.py
+PASS  tests/position_enroll_qr_test.py
+PASS  tests/position_plan_selection_test.py
+PASS  tests/salesperson_portal_access_test.py
+PASS  tests/timeliness_billing_mode_test.py
+PASS  tests/timeliness_engine_test.py
+PASS  tests/timeliness_model_test.py
+PASS  tests/timeliness_recalculate_drain_test.py
+PASS  tests/timeliness_reporting_test.py
+PASS  tests/timeliness_responsibility_test.py
+PASS  tests/timeliness_rules_test.py
+PASS  tests/web_masked_id_search_test.py
+PASS  tests/wechat_pay_config_test.py
+PASS  tests/wechat_pay_provider_test.py
+
+通过 67 / 失败 0 （总 67）
+exit=0

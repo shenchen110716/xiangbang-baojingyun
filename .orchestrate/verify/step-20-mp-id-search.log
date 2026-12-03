@@ -1,0 +1,71 @@
+=== 小程序按身份证号搜索：红→绿 ===
+基线 Demo HEAD=fe1ca96  分支 thread/t-wesg  2026-12-03 20:04:12 AEDT
+
+--- [红] 修复之前跑新增回归：期望失败信息是「整号粘进搜索框搜不到本人」这个现象本身 ---
+$ python3 tests/miniprogram_masked_id_search_test.py
+Traceback (most recent call last):
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/.threads/xiangwuyou--t-wesg/Demo/tests/miniprogram_masked_id_search_test.py", line 258, in <module>
+    run()
+    ~~~^^
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/.threads/xiangwuyou--t-wesg/Demo/tests/miniprogram_masked_id_search_test.py", line 236, in run
+    test_pasting_the_whole_id_finds_the_person()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/.threads/xiangwuyou--t-wesg/Demo/tests/miniprogram_masked_id_search_test.py", line 119, in test_pasting_the_whole_id_finds_the_person
+    assert out["search"]["zhang"] == ["张三"], (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 把整号 110101199001011237 粘进小程序搜索框，列表里打码成 110101********1237 的张三没被搜出来——页面上剩下的是 []
+exit=1
+
+--- [改动] 只两个文件 ---
+ miniprogram/app.js                       | 24 ++++++++++++++++++++++++
+ miniprogram/pages/employees/employees.js |  6 +++++-
+ 2 files changed, 29 insertions(+), 1 deletion(-)
+
+--- node --check 改动过的 .js ---
+node --check miniprogram/app.js  exit=0
+node --check miniprogram/pages/employees/employees.js  exit=0
+
+--- [绿] 修好之后重跑同一条回归 ---
+$ python3 tests/miniprogram_masked_id_search_test.py
+整号粘进搜索框能搜到本人、搜不到前 6 位相同的另一个人: OK
+admin 的明文号整号搜、中间位搜都照旧: OK
+后 4 位 / 前 6 位原有搜法照旧: OK
+姓名 / 手机号 / 岗位 / 用工单位 / 空搜索一行未改: OK
+被盖住的那几位搜不到，也没有假阳性: OK
+带空格、校验位小写都能搜: OK
+共享口径挂在 app.js 上，和 app.localDate() 同一个用法: OK
+1 个按身份证号搜索的入口都走了这条匹配: OK
+小程序里再没有拿打码号直接 includes 的地方: OK
+
+All miniprogram masked id-number search tests: PASS
+exit=0
+
+=== 退掉修复再跑一遍：确认这条红是「现象」，不是「函数不存在」 ===
+
+--- [退 A] 两个文件一起退回基线（git checkout fe1ca96 -- 这两个路径，没碰 project.config.json）---
+$ python3 tests/miniprogram_masked_id_search_test.py
+    test_pasting_the_whole_id_finds_the_person()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/.threads/xiangwuyou--t-wesg/Demo/tests/miniprogram_masked_id_search_test.py", line 119, in test_pasting_the_whole_id_finds_the_person
+    assert out["search"]["zhang"] == ["张三"], (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 把整号 110101199001011237 粘进小程序搜索框，列表里打码成 110101********1237 的张三没被搜出来——页面上剩下的是 []
+exit=1
+
+--- [退 B] 只退调用点（app.js 的新方法留着，employees.js 退回基线）：函数在、页面没用上，照样是同一条现象 ---
+ M miniprogram/app.js
+$ python3 tests/miniprogram_masked_id_search_test.py
+  File "/Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/.threads/xiangwuyou--t-wesg/Demo/tests/miniprogram_masked_id_search_test.py", line 119, in test_pasting_the_whole_id_finds_the_person
+    assert out["search"]["zhang"] == ["张三"], (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 把整号 110101199001011237 粘进小程序搜索框，列表里打码成 110101********1237 的张三没被搜出来——页面上剩下的是 []
+exit=1
+
+--- [复绿] 修复装回去 ---
+$ python3 tests/miniprogram_masked_id_search_test.py
+小程序里再没有拿打码号直接 includes 的地方: OK
+
+All miniprogram masked id-number search tests: PASS
+exit=0
+
+--- 全仓 67 个测试见 step-20-mp-id-search-fullsuite.log：通过 67 / 失败 0 ---

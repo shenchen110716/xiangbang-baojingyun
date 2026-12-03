@@ -135,3 +135,8 @@
 {"e":"run_start","run":"r-20261203-p3-id-search","intent":"让网页端「按身份证号搜索」在号码打码后也能搜到人"}
 {"e":"step","run":"r-20261203-p3-id-search","n":1,"title":"修好按身份证号搜不到人","status":"done","evidence":".orchestrate/verify/step-19-p3-id-search.log：现象级红→绿三次；报上来一处、实际修了三处搜索入口；web 构建 exit 0；66 个测试全绿；未部署"}
 {"e":"run_end","run":"r-20261203-p3-id-search","status":"done","summary":"按身份证号搜索在打码后能搜到了，三个入口（参保员工列表、用工关系列表、保司核保视图）一起修，并加了前端消费者清单防再漏；代码已提交未部署，小程序同款缺口待老板点头"}
+{"e":"run_start","run":"r-20261203-mp-id-search","intent":"让小程序员工列表的搜索框在身份证号打码后也能按整号搜到人"}
+{"e":"step","run":"r-20261203-mp-id-search","n":1,"status":"dispatched","title":"修好小程序按身份证号搜不到人"}
+{"e":"step","run":"r-20261203-mp-id-search","n":1,"status":"done","title":"修好小程序按身份证号搜不到人","evidence":".orchestrate/verify/step-20-mp-id-search.log：现象级红→绿（退掉两个文件、只退调用点，两种退法的失败信息都是「整号粘进搜索框…没被搜出来——页面上剩下的是 []」，不是函数不存在）；node --check 两个改动文件 exit 0；仅改 miniprogram/app.js 与 pages/employees/employees.js，后端与接口一行未改"}
+{"e":"step","run":"r-20261203-mp-id-search","n":2,"status":"done","title":"全仓回归与改动自查","evidence":".orchestrate/verify/step-20-mp-id-search-fullsuite.log：tests/*_test.py 通过 67 / 失败 0（66 基线 + 1 新增）；本线程是 Demo 的独立 worktree，gitignore 的 web/dist 需从主 checkout 拷入，否则 backend/app.py:162 在 import 期 mount 失败会整片变红"}
+{"e":"run_end","run":"r-20261203-mp-id-search","status":"done","summary":"小程序员工列表按身份证号搜索在打码后能搜到人了，口径和网页端 fe1ca96 完全一致；匹配方法挂在 app.js 上（小程序没有打包工具，和 app.localDate() 同一个共享方式），身份证号从字段拼接里单独拿出来比，其余字段搜法未动；新增 tests/miniprogram_masked_id_search_test.py 用 node harness 驱动真实页面代码，现象级红→绿已验，67 个测试全绿。代码已提交未发版——上传/送审/发布是老板本人在微信公众平台操作"}

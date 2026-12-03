@@ -208,6 +208,30 @@ App({
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   },
 
+  // 列表接口对非 admin 返回的是打码号（前 6 + `*` + 后 4，见 backend/routers/insured.py:83
+  // → core/id_number.py 的 mask_id_number）。搜索是在已加载的列表上做前端匹配，所以
+  // 企业账号把整张号粘进搜索框时，比的是 "110101********1237".includes("110101199001011237")，
+  // 永远为 false——人就在列表里，页面却说搜不到。被 `*` 盖掉的那几位前端没有，
+  // 恢复不了，只能把它当通配位。
+  //
+  // 口径：看得见的那几位照旧走子串匹配；此外按左对齐（从头输或整号粘贴）或右对齐
+  // （只记得后几位）各比一遍，`*` 位置一律放过。只落在被盖住那几位上的查询（比如单独
+  // 搜出生年）搜不到——这是实话；忽略位置做模糊匹配会把同城所有人都捞出来，比搜不到
+  // 更误导。
+  //
+  // 与网页端 web/src/utils/idNumber.ts 的 matchesMaskedIdNumber 同一份语义（那边
+  // fe1ca96 修的是同一条毛病）。小程序没有打包工具、import 不到 web 那一份，所以挂在
+  // app.js 上当全局方法，用法和 localDate() 一致：页面里 getApp() 之后 app.xxx(...)。
+  matchesMaskedIdNumber(stored, query) {
+    const m = String(stored || '').trim().toUpperCase();
+    const q = String(query || '').trim().toUpperCase();
+    if (!q) return true;
+    if (!m || q.length > m.length) return false;
+    if (m.includes(q)) return true;
+    const alignedAt = (offset) => q.split('').every((ch, i) => m[offset + i] === '*' || m[offset + i] === ch);
+    return alignedAt(0) || alignedAt(m.length - q.length);
+  },
+
   statusText(value) {
     return ({ pending: '待审核', active: '在保', stopped: '已停保', draft: '未参保', paused: '已暂停', approved: '已通过', rejected: '已驳回', supplement: '待补材料', reported: '已报案', collecting: '材料收集中', submitted: '已提交保司', insurer_review: '保司审核中', paid: '已赔付', closed: '已结案' })[value] || value || '未知';
   },

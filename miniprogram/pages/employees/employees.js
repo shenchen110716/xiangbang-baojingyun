@@ -96,7 +96,11 @@ Page({
   chooseStatus(e) { this.setData({ status: e.currentTarget.dataset.value }); this.applyFilter(); },
   applyFilter() {
     const q = this.data.q.trim().toLowerCase(), status = this.data.status, positionId = this.data.positionId;
-    const filtered = this.data.items.filter((item) => (!positionId || item.position_id === positionId) && (!status || item.status_display === status) && (!q || `${item.name}${item.phone}${item.id_number}${item.position_name}${item.actual_employer_name}`.toLowerCase().includes(q)));
+    // 身份证号要单独比，不能留在这条字段拼接里：它对企业账号是打码的（前 6 + * + 后 4），
+    // 整号粘进来用 includes 必然匹配不上；而且留在拼接里的话号码会和相邻字段粘连，
+    // app.matchesMaskedIdNumber 的通配对齐算出来的位置就是错的。其余字段照旧。
+    const matchesText = (item) => `${item.name}${item.phone}${item.position_name}${item.actual_employer_name}`.toLowerCase().includes(q);
+    const filtered = this.data.items.filter((item) => (!positionId || item.position_id === positionId) && (!status || item.status_display === status) && (!q || matchesText(item) || app.matchesMaskedIdNumber(item.id_number, q)));
     this.setData({ filtered, statusChips: this.buildStatusChips() });
   },
   clearPositionFilter() { this.setData({ positionId: 0, positionName: '' }); this.applyFilter(); },
