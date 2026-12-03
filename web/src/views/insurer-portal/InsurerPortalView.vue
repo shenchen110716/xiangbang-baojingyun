@@ -14,6 +14,7 @@ import PasswordChangeDialog from '@/components/PasswordChangeDialog.vue'
 import HelpDrawer from '@/components/HelpDrawer.vue'
 import TablePagination from '@/components/TablePagination.vue'
 import { usePagedList } from '@/composables/usePagedList'
+import { matchesMaskedIdNumber } from '@/utils/idNumber'
 
 const STATUS_LABELS: Record<string, string> = { active: '在保', pending: '待生效', stopped: '已停保' }
 function statusLabel(status: string) {
@@ -168,7 +169,9 @@ const insuredSearch = ref('')
 const filteredInsuredList = computed(() => {
   const q = insuredSearch.value.trim()
   if (!q) return insuredList.value
-  return insuredList.value.filter((x) => x.name.includes(q) || x.id_number.includes(q))
+  // 保司核保视图拿到的身份证号一律是打码的（backend/routers/insurer_portal.py:106），
+  // 所以这里不是"部分用户搜不到"，是每个保司账号整号搜索都搜不到
+  return insuredList.value.filter((x) => x.name.includes(q) || matchesMaskedIdNumber(x.id_number || '', q))
 })
 const { page: insuredPage, pageSize: insuredPageSize, total: insuredTotal, paged: insuredPaged } = usePagedList(filteredInsuredList)
 

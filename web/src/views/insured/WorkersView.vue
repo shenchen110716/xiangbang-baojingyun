@@ -10,6 +10,7 @@ import StatTile from '@/components/StatTile.vue'
 import TablePagination from '@/components/TablePagination.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { downloadCsv } from '@/utils/download'
+import { matchesMaskedIdNumber } from '@/utils/idNumber'
 import EmployeeDetailDialog from './EmployeeDetailDialog.vue'
 import EmployeeEditorDialog from './EmployeeEditorDialog.vue'
 
@@ -46,9 +47,13 @@ const filtered = computed(() => {
   else if (statusFilter.value) rows = rows.filter((x) => x.status === statusFilter.value)
   if (planFilter.value) rows = rows.filter((x) => x.plan_id === planFilter.value)
   if (search.value) {
-    const q = search.value.toLowerCase()
+    const q = search.value.trim().toLowerCase()
     const fields = searchField.value === 'all' ? (['name', 'id_number', 'phone', 'enterprise_name', 'position_name'] as const) : ([searchField.value] as const)
-    rows = rows.filter((x) => fields.some((f) => (x[f as keyof InsuredPerson] as string || '').toLowerCase().includes(q)))
+    // 身份证号对非 admin 是打码的，整号粘进来用 includes 必然匹配不上（人在列表里
+    // 却显示查无此人），所以这一列单独走 matchesMaskedIdNumber 的通配比对。
+    rows = rows.filter((x) => fields.some((f) => f === 'id_number'
+      ? matchesMaskedIdNumber(x.id_number || '', q)
+      : (x[f as keyof InsuredPerson] as string || '').toLowerCase().includes(q)))
   }
   return rows
 })

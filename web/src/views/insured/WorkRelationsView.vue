@@ -8,6 +8,7 @@ import FilterBar from '@/components/FilterBar.vue'
 import TablePagination from '@/components/TablePagination.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { downloadCsv } from '@/utils/download'
+import { matchesMaskedIdNumber } from '@/utils/idNumber'
 import EmployeeDetailDialog from './EmployeeDetailDialog.vue'
 import EmployeeEditorDialog from './EmployeeEditorDialog.vue'
 
@@ -27,8 +28,10 @@ onMounted(load)
 
 const filtered = computed(() => {
   if (!search.value) return list.value
-  const q = search.value.toLowerCase()
-  return list.value.filter((x) => [x.name, x.id_number, x.enterprise_name, x.actual_employer_name, x.position_name].some((v) => (v || '').toLowerCase().includes(q)))
+  const q = search.value.trim().toLowerCase()
+  // 身份证号是打码的，整号粘进来用 includes 必然匹配不上，和参保员工列表同一条毛病
+  return list.value.filter((x) => matchesMaskedIdNumber(x.id_number || '', q)
+    || [x.name, x.enterprise_name, x.actual_employer_name, x.position_name].some((v) => (v || '').toLowerCase().includes(q)))
 })
 const { page, pageSize, total: pagedTotal, paged } = usePagedList(filtered)
 

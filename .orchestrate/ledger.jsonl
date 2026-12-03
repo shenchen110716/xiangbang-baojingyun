@@ -132,3 +132,6 @@
 {"e":"step","run":"r-20261203-deploy-p0","n":1,"title":"补上小程序的定价异常与停保日缺口","status":"done","evidence":"commit babf9e6；tests/miniprogram_billing_pricing_error_test.py 与 tests/miniprogram_local_date_test.py 各自红→绿；65 个 *_test.py 全绿；未上传未送审"}
 {"e":"step","run":"r-20261203-deploy-p0","n":2,"title":"把修复发到线上并重启","status":"done","evidence":".orchestrate/verify/deploy-prod.log（babf9e6 段）：rsync -c 证明线上==本地，重启 2203159→2212355，中断≈2秒，9 项重启后检查全过"}
 {"e":"run_end","run":"r-20261203-deploy-p0","status":"done","summary":"P0 已上线（babf9e6，00:13 CST，中断约 2 秒，9 项检查全过）；小程序 P1/P2 代码已修并回归，发版待账号所有人在微信公众平台操作"}
+{"e":"run_start","run":"r-20261203-p3-id-search","intent":"让网页端「按身份证号搜索」在号码打码后也能搜到人"}
+{"e":"step","run":"r-20261203-p3-id-search","n":1,"title":"修好按身份证号搜不到人","status":"done","evidence":".orchestrate/verify/step-19-p3-id-search.log：现象级红→绿三次；报上来一处、实际修了三处搜索入口；web 构建 exit 0；66 个测试全绿；未部署"}
+{"e":"run_end","run":"r-20261203-p3-id-search","status":"done","summary":"按身份证号搜索在打码后能搜到了，三个入口（参保员工列表、用工关系列表、保司核保视图）一起修，并加了前端消费者清单防再漏；代码已提交未部署，小程序同款缺口待老板点头"}
