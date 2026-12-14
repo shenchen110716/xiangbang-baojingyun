@@ -141,3 +141,4 @@
 {"e":"run_end","run":"r-20261214-www-phone","status":"done","note":"官网联系电话 185 3850 0300 已上线并排在第一个"}
 {"e":"run_start","run":"r-20261214-www-entries","intent":"用工管理系统页三个应用图标做成可点的入口","size":"fix"}
 {"e":"step","run":"r-20261214-www-entries","n":1,"title":"三个应用图标做成可点入口","status":"blocked","evidence":"管理平台已链到 lgweb.xbbzp.com/institution/login（实测 200）；两个小程序改成点开展示小程序码的弹出框，等老板提供两张小程序码图片后才能上线"}
+{"e":"step","run":"r-20261214-www-entries","n":2,"title":"入口改动已入库待图","status":"done","evidence":"403be93 feat(www): 用工管理系统页的三个应用图标做成可点的入口；预览 https://pasty.youlidao.ai/p/RK7R53；未部署，等两张小程序码图片"}
