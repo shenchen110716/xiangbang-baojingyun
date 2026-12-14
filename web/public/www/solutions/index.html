@@ -330,6 +330,26 @@
   .footer-note a:hover { color: var(--ink); }
   [id] { scroll-margin-top: 84px; }
 
+
+/* ============ 右下角在线咨询 ============ */
+/* 用 <details> 的原生开合做，整站不需要任何行为 JS。 */
+.consult{position:fixed;right:18px;bottom:18px;z-index:80}
+.consult>summary{list-style:none;cursor:pointer}
+.consult>summary::-webkit-details-marker{display:none}
+.consult-btn{display:flex;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;background:var(--navy);color:#fff;font-size:14px;font-weight:700;letter-spacing:.02em;box-shadow:0 10px 28px rgba(15,22,33,.28);transition:background .15s,transform .15s}
+.consult>summary:hover .consult-btn,.consult>summary:focus-visible .consult-btn{background:var(--navy-2);transform:translateY(-1px)}
+.consult[open] .consult-btn{background:var(--navy-2)}
+.consult-dot{width:8px;height:8px;border-radius:50%;background:var(--amber);flex:0 0 auto}
+.consult-panel{position:absolute;right:0;bottom:calc(100% + 10px);width:min(290px,calc(100vw - 36px));padding:18px 18px 16px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 22px 56px rgba(15,22,33,.26);text-align:left}
+.consult-panel h3{margin:0 0 10px;font-size:15px;color:var(--ink)}
+.consult-wx{margin:0;font-family:var(--mono);font-size:22px;font-weight:700;letter-spacing:.04em;color:var(--navy);user-select:all}
+.consult-hint{margin:8px 0 0;font-size:12px;line-height:1.7;color:var(--steel)}
+.consult-sep{height:1px;margin:14px 0 12px;background:var(--line)}
+.consult-line{margin:0 0 6px;font-size:13px;line-height:1.6;color:var(--ink)}
+.consult-line:last-child{margin-bottom:0}
+.consult-line a{color:var(--navy);font-weight:700;text-decoration:none;border-bottom:1px solid rgba(28,46,82,.3)}
+.consult-line a:hover{color:var(--amber-ink);border-bottom-color:var(--amber)}
+@media (max-width:560px){.consult{right:12px;bottom:12px}}
 </style>
 <script type="application/ld+json">
 {
@@ -511,6 +531,20 @@
     <div class="footer-note"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">豫ICP备19004802号-1</a> · 豫公网安备 41019702002797号 · © 2026 响帮帮灵活用工平台 xbbzp.com 版权所有</div>
   </div>
 </footer>
+
+
+<!-- 右下角「在线咨询」：微信号 + 电话，纯 CSS 开合，不引入任何脚本。 -->
+<details class="consult">
+  <summary><span class="consult-btn"><span class="consult-dot"></span>在线咨询</span></summary>
+  <div class="consult-panel">
+    <h3>加微信聊，客服直接回</h3>
+    <p class="consult-wx">13949010499</p>
+    <p class="consult-hint">微信「添加朋友 → 搜索」输入这个号码加好友，说一句你是做什么的，客服会在微信里回你。</p>
+    <div class="consult-sep"></div>
+    <p class="consult-line">急事直接打：<a href="tel:18538500300">185 3850 0300</a></p>
+    <p class="consult-line">备用号码：<a href="tel:17681317237">176 8131 7237</a></p>
+  </div>
+</details>
 
 </body>
 </html>
