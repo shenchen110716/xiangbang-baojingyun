@@ -1,0 +1,384 @@
+=== 合回未通过检查（第 2/3 轮）后的处理与重新验证 ===
+日期: 2026-12-14 13:42:57
+worktree: /Users/madisonshen/users/b0018ce1-97db-4ef8-b640-158007fe5bd9/blueprints/xiangwuyou/Demo--t-wesg  分支 thread/t-wesg  HEAD=8408cc6  base main=fe1ca96
+
+--- 检查项：origin/main 上有 122 个提交还没合入 ---
+结论：origin/main 不是本代码的基线，是同一个 GitHub 仓库里另一条独立历史（Java 重写），不合入。证据：
+
+[1] 两条历史的根提交不同 = 彻底不相干，merge-base 为空
+    本地根提交:      4dc012c 2026-07-12 Prepare Xiangbang Baojing Cloud v3.1 for deployment
+    origin/main 根:  e63978d 2026-07-24 feat: bootstrap modular monolith skeleton with Spring Modulith boundary verification
+    git merge-base HEAD origin/main -> []
+
+[2] origin/main 的顶层目录里没有本项目的任何一个目录（是 Maven/Spring 工程）
+    origin/main: .github .gitignore Dockerfile db docker-entrypoint.sh docs pom.xml render.yaml src web 
+    本地 HEAD 有而它没有的关键目录: backend/ miniprogram/ tests/ alembic.ini requirements.txt
+    （本次改的两个文件 miniprogram/app.js、miniprogram/pages/employees/employees.js 在 origin/main 里根本不存在）
+
+[3] 本地 main 的上游是 origin/wuyoubao-archive，且已完全一致
+    branch.main.merge = refs/heads/wuyoubao-archive
+    origin/wuyoubao-archive = fe1ca96   本地 main = fe1ca96
+    待合提交数 main..origin/wuyoubao-archive = 0
+
+[4] 任务硬边界原文：「禁止 git push origin main（origin/main 是另一个产品的历史）」
+
+--- 本轮做的一处修正：把 origin/HEAD 指向这个克隆真正在用的分支 ---
+    原值 refs/remotes/origin/main（难怪通用检查会拿 origin/main 当默认分支）
+    现值 refs/remotes/origin/wuyoubao-archive
+    命令 git remote set-head origin wuyoubao-archive —— 只动本地引用，不改任何文件、不碰远端，
+    恢复用 git remote set-head origin main。
+
+--- 重新验证 ---
+exit=0 miniprogram/app.js
+exit=0 miniprogram/pages/employees/employees.js
+
+for f in tests/*_test.py; do python3 "$f"; done
+actual employer credit code test: PASS
+  all endpoints gated ok
+  summary matches detail ok
+agent portal api tests passed
+  all sellable products ok
+  exact allow-list ok
+  min sale price ok
+  unconfigured status ok
+  agent_id spoofing ignored ok
+agent portal leakage tests passed
+agent pricing visibility: ok
+  statement status constrained ok
+  statement period ordered ok
+  item source constrained ok
+  payment amount positive ok
+  duplicate channel txn rejected ok
+agent settlement model tests passed
+  payment balance ceiling ok
+  statement balance ceiling ok
+  instalments ok
+  one payment many statements ok
+  no in-place rewrite ok
+  adjustment appends ok
+  four balance states ok
+  paid counts allocations ok
+  duplicate txn rejected ok
+agent settlement service tests passed
+  owner-only gate ok
+  batch routes carry the gate ok
+  owner still sees batches ok
+  admin still sees batches ok
+batch owner-only tests passed
+claim policy/injury/payee fields test: PASS
+  test_every_mirrored_table_maps_every_python_column ok
+  test_nullable_columns_are_not_defaulted_to_a_value_in_java ok
+  test_every_check_constraint_status_value_has_a_java_side_comment_or_constant ok
+cross runtime contract test passed
+M1 企业端脱敏 / admin 全号: OK
+H2 保司核保视图脱敏: OK
+M2 保司不得读别家账单: OK
+H1 principal.is_employer_allowed: OK
+H1 名单查询按授权单位过滤: OK
+H1 参保申报岗位越权 422: OK
+H1 停保申报越权不可见: OK
+
+All cross-subject exposure tests: PASS
+cross-tenant isolation test: PASS
+dashboard usage daily-rate test: PASS
+employer scope model test: ok
+employer scope service test: ok
+  correct creates new version ok
+  blank reason rejected ok
+  non-active version rejected ok
+  leave before hire rejected ok
+  unauthorized employer rejected ok
+  excluded statuses ok
+  employer scope ok
+  serialize masks id ok
+employment fact service tests passed
+  preview writes no facts ok
+  unmatched stays pending_match ok
+  blocking error forbids confirm ok
+  confirm creates facts ok
+  token single use ok
+  token bound to uploader ok
+  stale preview rejected ok
+  atomic rollback ok
+  duplicate file blocked ok
+  manager scope blocking ok
+  blank feedback defaults to hire/leave ok
+employment import tests passed
+  bad signature rejected ok
+  stale timestamp rejected ok
+  body cannot widen scope ok
+  idempotent source_event_id ok
+  nonce replay rejected ok
+  batch has no partial commit ok
+employment integration tests passed
+  priority 1 external_employment_id ok
+  priority 2 identity_hire ok
+  priority 3 employee_no ok
+  ambiguous ok
+  pending ok
+  enterprise isolation ok
+  employer isolation ok
+employment matching tests passed
+  leave_after_hire ok
+  source_event_id unique ok
+  fact status constrained ok
+  batch constraints ok
+  match constraints ok
+  version chain ok
+employment model tests passed
+enroll payment test: PASS
+enroll review test: PASS
+enroll submit test: PASS
+enterprise admin owner test: PASS
+enterprise owner backfill test: PASS
+  30 个 Vue 路由全部在 SPA 白名单中
+frontend routes test passed
+  test_encrypt_roundtrips_and_is_not_deterministic ok
+  test_hash_is_deterministic_and_not_reversible ok
+  test_hash_normalises_case_and_whitespace ok
+  test_mask_hides_the_birth_date_segment ok
+id_number tests passed
+insured cross-enterprise uniqueness test: PASS
+insured draft enroll test: PASS
+  bulk_add_people checksum/age gaps closed ok
+  import_insured_file age gap closed ok
+insured validation gaps test: PASS
+test_create_and_list_insurer: OK
+test_create_insurer_with_credit_code_email_address: OK
+test_pending_edit_two_stage_approval: OK
+test_pending_edit_reject_leaves_name_unchanged: OK
+test_merge_insurers_repoints_plans: OK
+test_create_insurer_account_and_login: OK
+test_create_insurer_account_duplicate_username_rejected: OK
+test_pause_insurer_account_blocks_login: OK
+test_reset_insurer_account_password: OK
+
+All insurer admin tests: PASS
+test_insurer_sees_only_own_insurer_review_stage_claims: OK
+test_insurer_can_approve_own_claim_at_insurer_review: OK
+test_insurer_cannot_approve_other_insurer_claim: OK
+test_insurer_cannot_act_on_early_stage_claim: OK
+test_insurer_cannot_skip_to_paid: OK
+test_insurer_cannot_act_on_approved_claim_even_if_transition_allowed: OK
+
+All insurer claims scope tests: PASS
+insurer_flag_test.py: all tests passed
+test_insurer_sees_no_invoices_for_other_insurers_enterprise: OK
+test_insurer_can_upload_document_for_own_enterprise_but_not_others: OK
+test_uploaded_invoice_document_is_downloadable_via_signed_url: OK
+
+All insurer invoices scope tests: PASS
+test_insurer_cannot_see_other_insurer_policy: OK
+test_insurer_cannot_upload_to_other_insurer_policy: OK
+
+All insurer policy upload scope tests: PASS
+test_insurer_cannot_see_other_insurer_position: OK
+test_insurer_cannot_review_position_into_other_insurer_plan: OK
+test_insurer_can_view_own_position_videos_not_others: OK
+test_insurer_sees_unclaimed_pending_position_and_its_videos: OK
+test_insurer_cannot_see_already_rejected_unassigned_position: OK
+test_insurer_plans_endpoint_scoped_to_own_insurer: OK
+test_insurer_can_claim_unclaimed_pending_position_via_review: OK
+test_insurer_without_insurer_id_sees_nothing: OK
+
+All insurer positions scope tests: PASS
+test_submit_edit_writes_pending_only: OK
+test_admin_approve_commits_change: OK
+test_credit_code_email_address_two_stage: OK
+
+All insurer profile tests: PASS
+test_insurer_login_requires_insurer_portal: OK
+test_insurer_login_succeeds_on_insurer_portal: OK
+test_insurer_blocked_from_out_of_scope_endpoint: OK
+test_strip_internal_pricing_hides_profit_shows_settlement_price: OK
+insurer rbac test: PASS
+test_insurer_settlement_scoped_and_hides_profit: OK
+test_settlement_total_cumulative_premium_reflects_real_headcount: OK
+test_settlement_cumulative_includes_already_stopped_people: OK
+test_monthly_premium_summary_detail_export_scoped: OK
+test_monthly_premium_rows_filter_zero_amount: OK
+test_monthly_premium_summary_excludes_zero_premium_months: OK
+test_settlement_mark_unmark_roundtrip: OK
+test_insured_payload_includes_effective_and_terminated_at: OK
+
+All insurer settlement tests: PASS
+invoice titles test: PASS
+企业账号回交脱敏号 = 未修改，保存成功: OK
+真的烂号仍然 400: OK
+合法新号仍然写得进去: OK
+别人号码的脱敏串不能蒙混过关: OK
+
+All masked id_number round-trip tests: PASS
+后端定价异常行仍是 null 且排在最前: OK
+小程序渲染「金额不可用」而不是 ¥0.00: OK
+全异常时当场拦住开票且不发写请求: OK
+正常账户照常显示金额、照常能开票: OK
+wxml 真的接上了这两个分支: OK
+
+All miniprogram billing pricing-error tests: PASS
+凌晨 2 点算出的是本地明天，不是今天: OK
+跨月跨年加一天正确: OK
+全仓再没有用 UTC 取日期的地方: OK
+
+All miniprogram local-date tests: PASS
+整号粘进搜索框能搜到本人、搜不到前 6 位相同的另一个人: OK
+admin 的明文号整号搜、中间位搜都照旧: OK
+后 4 位 / 前 6 位原有搜法照旧: OK
+姓名 / 手机号 / 岗位 / 用工单位 / 空搜索一行未改: OK
+被盖住的那几位搜不到，也没有假阳性: OK
+带空格、校验位小写都能搜: OK
+共享口径挂在 app.js 上，和 app.localDate() 同一个用法: OK
+1 个按身份证号搜索的入口都走了这条匹配: OK
+小程序里再没有拿打码号直接 includes 的地方: OK
+
+All miniprogram masked id-number search tests: PASS
+  AC18(a) 新建库三张表都带 occupation_class CHECK ok
+  AC18(b) plan_tiers 拒收未定级值、接受合法档位 ok
+  AC18(c) insured_people 接受未定级值，且默认值就是它 ok
+  AC18(d) work_positions 拒收词表外等级，默认未定级 ok
+occupation_class CHECK 约束 smoke 全部通过
+  AC9 决策表 6 行逐行通过
+  AC10(a)(b)(c) 错误形态可断言
+  AC10(d) 409→E_BIZ=42200 信封接线 ok（无定价端点，按接线断言）
+  AC11-1 参保冻结：409 且不落 PolicyMember；正常人冻结价=180
+  AC11-2..5 结算/佣金/消耗四处均 409
+  AC11e 空串收口：佣金 409（无法计算佣金：保障期间（PolicyMember…），保费消耗跳过缺失人员
+  AC11b 对外邮件：异常零发送、detail 列全 3 人、正常批照常 1 次
+  AC11c CSV：两份表头各带末列「定价异常」，列序未变
+  AC11c xlsx：两份表头各带末列「定价异常」，列序未变
+  AC11d 交互式列表：200 + 行上 pricing_error，页面可用
+  AC12 定类闸门：缺档 400（无法完成定类：缺少分档价格：产品「半档产品」未配置「超5类」…），零分档与命中档放行
+occupation class pricing test passed
+  F4 4 个前端消费者都渲染了 pricing_error
+  F6 展示区间选项 ['1-4类', '1-6类', '指定岗位核保'] 与生产读数一致，表单默认值不再手写
+  F1(a) 四处严格档 409 均带人员标识（姓名 + id）
+  F1(b) 四个全企业循环：坏企业单独降级，其余企业照常
+  F2 开票：读接口带出异常、保费账户写入 409、服务费与正常单位不受影响
+  F3 分档覆盖闸门：0→1 缺档 409（产品「零分档产品」当前按基准价不分档承保，只配一部分档会让在保人员定…），无人在保与补齐缺档放行
+  F7 整批配置：只盖一半仍 409 且零落库，两档同交放行，单条形状不变，混产品/重复档/空表 400
+  H1 待生效（次日零点）人员已计入覆盖闸门：产品「次日生效零分档产品」当前按基准价不分档承保，只配一部分档会让在保人员定不出…
+  H2 换岗闸门：产生不可定价组合时 400 且零改动，同档换岗照常放行
+  M3 定价异常文案：总后台见人名，够不到这家单位的账号只见通用文案；L2 每行都有 pricing_error 键
+occupation class rework test passed
+  AC1 单一来源模块形状 ok
+  AC2 Literal 与元组锁死 ok
+  AC3 后端字面量单点化 ok
+  AC4 '3类' 已消灭 ok
+  AC5/AC6 前端镜像一致性 ok
+  AC8(a) CHECK 文本单点生成 ok
+  AC8(b) 分档价查询单点化 ok
+  AC8(c) 非严格口径 5 个调用点 ok
+  AC8(d) 复数字段与定价隔离 ok
+  AC14 复数字段去相撞 ok
+  AC13 岗位审核弹窗默认值与校验 ok
+occupation class single source test passed
+operator phone uniqueness test: PASS
+  correction enqueues both versions ok
+  corrected verdict is not stale ok
+  drain_due processes pending ok
+  drain_due is a no-op when idle ok
+outbox wiring tests passed
+plan image test: PASS
+  单对象 -> 对象 ok
+  数组 -> 数组，两行都落库 ok
+  空数组/混产品/重复档/非法类别/产品不存在/负价 全部被拒且零落库 ok
+  422 形状变化已钉住，且前端仍不读 loc ok
+  /openapi/v1 下无分档价端点 ok
+plan tiers http contract test passed
+plan-tiers pricing visibility: ok
+policy export fix test: PASS
+position/employer lock test: PASS
+position enroll qr test: PASS
+position plan selection test: PASS
+salesperson portal access test: PASS
+timeliness billing-mode test: PASS
+  test_ambiguous_coverage_candidates_are_conflict_not_guessed ok
+  test_composite_counts_events_not_people ok
+  test_coverage_starting_before_hire_and_live_at_hire_is_early ok
+  test_coverage_starting_exactly_at_hire_is_timely ok
+  test_daily_product_expects_exact_leave_time_with_no_grace ok
+  test_daily_product_has_zero_grace ok
+  test_early_coverage_already_terminated_before_hire_does_not_count_as_live ok
+  test_enrollment_rate_counts_early_as_timely ok
+  test_first_coverage_after_hire_is_late_with_gap ok
+  test_future_hire_is_pending_and_out_of_denominator ok
+  test_grace_never_changes_the_coverage_verdict ok
+  test_hire_reached_with_no_coverage_at_all_is_missing ok
+  test_monthly_enrollment_ignores_time_of_day_when_same_calendar_day ok
+  test_monthly_enrollment_next_day_effective_is_still_late_by_a_day ok
+  test_monthly_feedback_beyond_24h_grace_is_late ok
+  test_monthly_feedback_within_24h_grace_is_timely ok
+  test_monthly_last_working_day_expects_next_day_midnight ok
+  test_monthly_termination_ignores_time_of_day_when_same_calendar_day ok
+  test_no_events_yields_no_rate_not_a_fake_hundred ok
+  test_no_leave_fact_is_pending ok
+  test_past_expected_with_no_termination_is_missing ok
+  test_termination_after_expected_is_late_with_excess_period ok
+  test_termination_before_expected_is_premature_and_never_timely ok
+  test_termination_rate_excludes_premature_from_numerator ok
+timeliness engine tests passed (24)
+  one current per key ok
+  superseded may repeat key ok
+  rule version separates keys ok
+  result status constrained ok
+  responsibility reason constrained ok
+  operation type constrained ok
+  outbox single live entry ok
+timeliness model tests passed
+timeliness recalculate drain test: PASS
+  stat cards complete ok
+  feedback rate ok
+  operator attributable rate ok
+  gap and excess ok
+  manager scope ok
+  filters ok
+  person-level filters ok
+  enterprise filter admin-only scoping ok
+  filter options scoping ok
+  detail rows carry display names ok
+  export masks identity ok
+  export audit metadata ok
+timeliness reporting tests passed
+  timely attributed to submitter ok
+  batch attributed to uploader ok
+  event-time manager ok
+  unassigned when nobody held the role ok
+  revoked manager owns only their era ok
+  evidence chain ok
+timeliness responsibility tests passed
+  test_default_timezone_is_the_business_clock_not_melbourne ok
+  test_feedback_deadline_applies_grace_only_for_monthly ok
+  test_feedback_deadline_grace_applies_to_termination_too ok
+  test_min_coverage_does_not_pull_termination_earlier ok
+  test_min_coverage_floor_is_respected ok
+  test_normalize_enrollment_immediate_mode ok
+  test_normalize_enrollment_next_day_mode ok
+  test_normalize_termination_daily_is_exact ok
+  test_normalize_termination_monthly_is_next_business_midnight ok
+  test_recalc_fallback_rule_cannot_drift_from_the_snapshot ok
+  test_recalc_uses_the_shared_fallback_not_its_own_copy ok
+  test_snapshot_carries_the_rule_version ok
+  test_snapshot_freezes_grace_by_billing_mode ok
+  test_snapshot_records_business_timezone ok
+timeliness rules tests passed (14)
+整号粘进搜索框能搜到本人、搜不到别人: OK
+后 4 位 / 前 6 位 / 明文中间位原有搜法照旧: OK
+带空格、校验位小写都能搜: OK
+被盖住的那几位搜不到，也没有假阳性: OK
+3 个按身份证号搜索的入口都走了这条匹配: OK
+前端再没有拿打码号直接 includes 的地方: OK
+
+All web masked id-number search tests: PASS
+  test_payment_in_channel_defaults_to_native_and_rejects_bad_values ok
+  test_settings_registry_declares_wechat_pay_group_with_correct_secrecy ok
+  test_wechat_bind_openid_in_requires_code ok
+wechat pay config tests passed
+  test_mock_code_to_openid_is_deterministic ok
+  test_mock_native_and_jsapi_order_return_ok ok
+  test_mock_verify_notify_accepts_correctly_signed_payload_and_rejects_others ok
+  test_real_provider_jsapi_client_params_are_verifiably_signed ok
+  test_real_provider_sign_produces_verifiable_authorization_header ok
+  test_real_provider_verify_notify_decrypts_and_normalises_trade_state ok
+wechat pay provider tests passed
+
+=== 合计: 通过 67 / 失败 0 ===
