@@ -3,14 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>响帮帮 —— 给劳务公司用的用工管理系统</title>
+<title>响帮帮用工管理系统 · 劳务派遣排班与工时结算</title>
+<meta name="description" content="响帮帮用工管理系统，给劳务公司和派遣公司用：排班、现场录工时、按天结算、宿舍床位、借支台账、工资代发到微信零钱，按用量定价。" />
+<link rel="canonical" href="https://www.xbbzp.com/workforce/" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="响帮帮" />
+<meta property="og:title" content="响帮帮用工管理系统 · 劳务派遣排班与工时结算" />
+<meta property="og:description" content="响帮帮用工管理系统，给劳务公司和派遣公司用：排班、现场录工时、按天结算、宿舍床位、借支台账、工资代发到微信零钱，按用量定价。" />
+<meta property="og:url" content="https://www.xbbzp.com/workforce/" />
+<meta property="og:image" content="https://www.xbbzp.com/favicon.svg" />
 <style>
 :root{
   --navy:#1c2e52; --navy-2:#263a63; --navy-3:#14233f;
   --amber:#e2960a; --amber-ink:#7a4c02; --amber-soft:#fdf2dc;
   --paper:#eef0ec; --paper-2:#e4e7e0;
-  --ink:#0f1621; --steel:#5c6b7d;
+  --ink:#0f1621; --steel:#5c6b7d; --steel-2:#8b96a3;
   --line:rgb(15 22 33 / 12%); --surface:#fff; --radius:10px;
+  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+  --cjk:"PingFang SC","Microsoft YaHei","Noto Sans SC",-apple-system,BlinkMacSystemFont,sans-serif;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -18,9 +29,45 @@ body{
   margin:0; background:var(--paper); color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   font-size:16px; line-height:1.72; -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
 }
-.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
-.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.wrap,.shell{max-width:1040px;margin:0 auto;padding:0 20px}
+.mono{font-family:var(--mono)}
+
+/* ---------- nav (与其余四页同一套) ---------- */
+.nav{
+  position:sticky; top:0; z-index:40;
+  background:color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.nav-row{display:flex;align-items:center;justify-content:space-between;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
+.brand-mark{
+  width:34px;height:34px;border-radius:8px;
+  background:var(--navy);
+  display:grid;place-items:center;
+  color:var(--amber);
+  font-family:var(--mono);font-weight:700;font-size:14px;
+}
+.brand-sub{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--steel);display:block;margin-top:1px;font-weight:400}
+.nav-links{display:flex;align-items:center;gap:28px;font-size:14px;color:var(--steel)}
+.nav-links a:hover{color:var(--ink)}
+.nav-links .nav-current{color:var(--ink);font-weight:700;border-bottom:2px solid var(--amber)}
+.nav-pill{
+  padding:7px 16px;border-radius:999px;
+  font-size:13px;font-weight:700;letter-spacing:.01em;
+  transition:filter .15s ease;
+}
+.nav-links .nav-pill:hover{filter:brightness(1.08)}
+.nav-pill-amber{background:var(--amber);color:var(--amber-ink)}
+.nav-links .nav-pill-amber:hover{color:var(--amber-ink)}
+.nav-pill-navy{background:var(--navy);color:#fff}
+.nav-links .nav-pill-navy:hover{color:#fff}
+.nav-pill-ghost{background:var(--paper-2);color:var(--ink);border:1px solid var(--line)}
+.nav-links .nav-pill-ghost:hover{color:var(--ink)}
 
 /* ---------- hero ---------- */
 .hero{position:relative;overflow:hidden;background:linear-gradient(165deg,var(--navy) 0%,var(--navy-2) 100%);color:#fff;padding:52px 0 44px}
@@ -40,7 +87,7 @@ h1{margin:10px 0 0;font-size:30px;line-height:1.3;font-weight:800;letter-spacing
 section{padding:44px 0}
 section+section{border-top:1px solid var(--line)}
 .sec-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.16em;color:var(--amber-ink);text-transform:uppercase}
-h2{margin:8px 0 0;font-size:23px;line-height:1.35;font-weight:800;letter-spacing:-.01em}
+h2{margin:8px 0 0;font-size:23px;line-height:1.35;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
 .lede{margin:12px 0 0;color:var(--steel);max-width:34em}
 h3{margin:0 0 6px;font-size:16.5px;font-weight:700}
 
@@ -97,15 +144,38 @@ blockquote cite{display:block;margin-top:8px;font-size:12px;font-style:normal;co
 .boundary li:last-child{margin-bottom:0}
 .boundary li::before{content:"×";position:absolute;left:2px;top:0;color:var(--amber-ink);font-weight:700}
 
-/* cta */
+/* cta + 联系方式 */
 .cta{background:linear-gradient(165deg,var(--navy) 0%,var(--navy-3) 100%);color:#fff;border-radius:var(--radius);padding:26px 20px;margin-top:24px}
 .cta h3{font-size:19px;margin-bottom:10px}
 .cta p{margin:0 0 14px;color:rgb(255 255 255 / 76%);font-size:15px}
-.slot{border:1px dashed rgb(255 255 255 / 35%);border-radius:8px;padding:14px 16px;font-size:14px;color:rgb(255 255 255 / 60%)}
-.slot b{display:block;color:var(--amber);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px;font-weight:700}
+.contact{display:grid;gap:12px;margin:18px 0 0}
+.contact-item{border:1px solid rgb(255 255 255 / 22%);background:rgb(255 255 255 / 6%);border-radius:8px;padding:13px 16px}
+.contact-k{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--amber)}
+.contact-v{margin-top:4px;font-size:17px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.contact-v a{border-bottom:1px solid rgb(255 255 255 / 38%)}
+.contact-v a:hover{border-bottom-color:var(--amber)}
+.cta p.contact-note{margin:14px 0 0;font-size:13.5px;color:rgb(255 255 255 / 62%)}
 
-footer{padding:28px 0 40px;color:var(--steel);font-size:13px;border-top:1px solid var(--line)}
-footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
+/* ---------- footer (与其余四页同一套) ---------- */
+footer{border-top:1px solid var(--line);padding:40px 0 44px;color:var(--steel);font-size:13px}
+.footer-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px}
+.footer-links{display:flex;flex-wrap:wrap;gap:12px 22px;font-size:13px;color:var(--steel)}
+.footer-links a:hover{color:var(--ink)}
+.footer-note{font-family:var(--mono);font-size:11px;color:var(--steel-2);line-height:1.7}
+.footer-note a{border-bottom:1px solid var(--line)}
+.footer-note a:hover{color:var(--ink)}
+
+@media (max-width:900px){
+  .nav{position:static}
+  .nav-row{height:auto;padding-top:12px;padding-bottom:12px;flex-wrap:wrap;gap:12px}
+  .nav-links{display:flex;flex-wrap:wrap;gap:10px 18px;width:100%;font-size:13.5px}
+}
+@media (max-width:640px){
+  .brand{font-size:15px}
+  .brand-mark{width:30px;height:30px}
+  .footer-row{justify-content:flex-start}
+  .footer-note{width:100%}
+}
 
 @media (min-width:900px){
   body{font-size:17px}
@@ -129,10 +199,84 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
   .boundary ul{columns:2;column-gap:28px}
   .boundary li{break-inside:avoid}
   .cta{padding:34px 30px}
+  .contact{grid-template-columns:1fr 1fr;gap:14px}
 }
 </style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "响帮帮用工管理系统",
+  "applicationCategory": "BusinessApplication",
+  "applicationSubCategory": "劳务派遣与灵活用工管理系统",
+  "operatingSystem": "Web, 微信小程序",
+  "url": "https://www.xbbzp.com/workforce/",
+  "inLanguage": "zh-CN",
+  "description": "给劳务公司与派遣公司用的用工管理系统：排班、现场录工时、按天或按班次结算、宿舍床位、借支台账，工资经微信商家转账代发到工人微信零钱。",
+  "featureList": [
+    "按天 / 按班次结算，每天一张结算单",
+    "工时由现场录入，录错只能撤销留痕，不能抹掉",
+    "楼栋—房间—床位的宿舍床位管理，日租与月租两种算法",
+    "借支两条腿记账，核销与结清分开记",
+    "工资经微信商家转账发放到工人微信零钱",
+    "带定位的打卡：围栏三态、打卡时间窗、五项考勤规则"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "响帮帮",
+    "url": "https://www.xbbzp.com/",
+    "telephone": "+86-176-8131-7237",
+    "email": "xiangbangbang@126.com"
+  },
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "CNY",
+    "description": "按用量定价，具体价格需沟通"
+  }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "首页",
+      "item": "https://www.xbbzp.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "用工管理系统",
+      "item": "https://www.xbbzp.com/workforce/"
+    }
+  ]
+}
+</script>
 </head>
 <body>
+
+<div class="nav">
+  <div class="shell nav-row">
+    <a href="/" class="brand">
+      <span class="brand-mark">响</span>
+      <span>响帮帮<span class="brand-sub">XIANGBANGBANG · 灵活用工服务</span></span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="/">首页</a>
+      <span class="nav-current" aria-current="page">用工管理系统</span>
+      <a href="/insurance/">无忧保</a>
+      <a href="/solutions/">解决方案</a>
+      <a href="/about/">关于我们</a>
+      <a href="https://lgweb.xbbzp.com" target="_blank" rel="noopener" class="nav-pill nav-pill-amber">零工平台 ↗</a>
+      <a href="https://bx.xbbzp.com" target="_blank" rel="noopener" class="nav-pill nav-pill-navy">无忧保 ↗</a>
+      <a href="https://lgweb.xbbzp.com/institution/login" target="_blank" rel="noopener" class="nav-pill nav-pill-ghost">企业/机构端 ↗</a>
+    </nav>
+  </div>
+</div>
 
 <header class="hero">
   <div class="wrap">
@@ -154,7 +298,7 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
 <section>
   <div class="wrap">
     <div class="sec-eyebrow mono">WHO IT IS FOR</div>
-    <h2>这套系统给谁用</h2>
+    <h2>这套系统给谁用 —— 劳务派遣里的三种人</h2>
     <p class="lede">一套系统，三种人在用。出钱发工资的那一方是劳务公司，所以这套系统主要是照着劳务公司的账本做的。</p>
     <div class="who">
       <div>
@@ -176,7 +320,7 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
 <section>
   <div class="wrap">
     <div class="sec-eyebrow mono">FOR LABOR COMPANIES</div>
-    <h2>劳务公司这一侧</h2>
+    <h2>劳务公司这一侧：排班、工时结算、工资代发</h2>
     <p class="lede">下面左边这一栏，如果有几条说中了你现在的干法，右边就是换过来之后的样子。</p>
 
     <div class="vs">
@@ -244,7 +388,7 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
 <section>
   <div class="wrap">
     <div class="sec-eyebrow mono">ON THE FACTORY FLOOR</div>
-    <h2>工厂现场这一侧</h2>
+    <h2>工厂现场这一侧：现场把工时录进系统</h2>
     <p class="lede">现场主管不需要再装一个软件 ——「响企联」一套 App 三种身份：企业老板、劳务公司、工厂现场主管，登录时选自己是哪一种。</p>
 
     <blockquote>
@@ -272,7 +416,7 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
 <section>
   <div class="wrap">
     <div class="sec-eyebrow mono">FOR WORKERS</div>
-    <h2>工人这一侧</h2>
+    <h2>工人这一侧：从接单到工资到账</h2>
     <p class="lede">从看见一个活，到钱进微信零钱，中间要点哪几下 —— 就这六步。</p>
 
     <div class="flow">
@@ -320,6 +464,17 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
     <div class="cta">
       <h3>按用量定价，欢迎详谈</h3>
       <p>规模、现场数、用工方式不一样，算法也不一样 —— 聊完再报价，比先挂一个价格牌准。</p>
+      <div class="contact">
+        <div class="contact-item">
+          <div class="contact-k mono">电话</div>
+          <div class="contact-v"><a href="tel:17681317237">176 813 17237</a></div>
+        </div>
+        <div class="contact-item">
+          <div class="contact-k mono">邮箱</div>
+          <div class="contact-v"><a href="mailto:xiangbangbang@126.com">xiangbangbang@126.com</a></div>
+        </div>
+      </div>
+      <p class="contact-note">来电或来信时说一下：几个现场、多少人、按天还是按班次结算 —— 照这个口径聊，一次就能说清楚。</p>
     </div>
   </div>
 </section>
@@ -327,9 +482,25 @@ footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
 </main>
 
 <footer>
-  <div class="wrap">
-    响帮帮 &middot; www.xbbzp.com
-    <div class="fnote">本页所述功能均为当前线上已开放的能力。未在本页出现的能力，请以沟通为准。</div>
+  <div class="shell footer-row">
+    <div>
+      <div class="brand" style="font-size:15px">
+        <span class="brand-mark" style="width:26px;height:26px;font-size:11px">响</span>
+        <span>响帮帮 &middot; www.xbbzp.com<span class="brand-sub">一站式可信灵活用工交易平台</span></span>
+      </div>
+      <div class="footer-note" style="margin-top:8px"><a href="tel:17681317237">176 813 17237</a> &middot; <a href="mailto:xiangbangbang@126.com">xiangbangbang@126.com</a></div>
+    </div>
+    <nav class="footer-links" aria-label="页脚导航">
+      <a href="/">首页</a>
+      <a href="/workforce/">用工管理系统</a>
+      <a href="/insurance/">无忧保</a>
+      <a href="/solutions/">解决方案</a>
+      <a href="/about/">关于我们</a>
+    </nav>
+  </div>
+  <div class="shell" style="margin-top:18px">
+    <div class="footer-note">本页所述功能均为当前线上已开放的能力。未在本页出现的能力，请以沟通为准。</div>
+    <div class="footer-note" style="margin-top:6px"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">豫ICP备19004802号-1</a> &middot; 豫公网安备 41019702002797号 &middot; &copy; 2026 响帮帮灵活用工平台 xbbzp.com 版权所有</div>
   </div>
 </footer>
 
