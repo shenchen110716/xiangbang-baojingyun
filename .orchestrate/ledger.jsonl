@@ -148,3 +148,6 @@
 {"e":"run_start","run":"r-20261214-www-consult","intent":"官网右下角加在线咨询，客服用微信接待","size":"fix"}
 {"e":"step","run":"r-20261214-www-consult","n":1,"title":"全站加上在线咨询入口并上线","status":"done","evidence":"159e5a0；六个页面(含404)均有入口，微信 13949010499 + 两个电话；.orchestrate/verify/www-consult-check.log 全绿、www-consult-live.log 线上 200/404 全部带入口"}
 {"e":"run_end","run":"r-20261214-www-consult","status":"done","note":"在线咨询已上线，点开给微信号和电话"}
+{"e":"run_start","run":"r-20261214-www-lgqr","intent":"补上工人端小程序码，三个图标全部可点","size":"fix"}
+{"e":"step","run":"r-20261214-www-lgqr","n":1,"title":"工人端小程序码已补上并上线","status":"done","evidence":"老板从公众平台导出的正式码，内联 16 色 PNG；8d6b93b；.orchestrate/verify/www-entry-links-check.log 全绿、www-entry-links-live.log 线上两张码都在"}
+{"e":"run_end","run":"r-20261214-www-lgqr","status":"done","note":"三个图标都能点：两个扫码进小程序，一个打开后台"}
