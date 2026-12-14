@@ -1,0 +1,72 @@
+=== 第 2 轮核查 · origin/main 到底是什么（2026-12-15 03:21:35）===
+--- a) 本地 HEAD 与远端三条 ref ---
+  本地 HEAD                = 46f084a1e49ddb4ba9ca20bf4fedced00295f26d
+  origin/wuyoubao-archive  = 46f084a1e49ddb4ba9ca20bf4fedced00295f26d
+  origin/main              = ebe6250cb4fd1c77386e2e1e9d4f7ca23f3c8c8d
+  origin/HEAD 指向          = refs/remotes/origin/wuyoubao-archive
+
+--- b) origin/main 上有多少提交不在 HEAD 里 ---
+122
+
+--- c) 两条历史有共同祖先吗（期望：没有）---
+  merge-base 退出非 0 = 无共同祖先
+  各自的根提交:
+    HEAD        根: 4dc012cc1b84681023473a69d3559863308236e1 
+    origin/main 根: e63978de8d50a939979798f13118835c3c8c297d 
+      e63978d feat: bootstrap modular monolith skeleton with Spring Modulith boundary verification
+      4dc012c Prepare Xiangbang Baojing Cloud v3.1 for deployment
+
+--- d) origin/main 的顶层长什么样（期望：Maven 工程，连 miniprogram/ 都没有）---
+    .github
+    .gitignore
+    Dockerfile
+    db
+    docker-entrypoint.sh
+    docs
+    pom.xml
+    render.yaml
+    src
+    web
+  有 miniprogram/ 吗: 0
+  有 backend/ 吗:     0
+  有 web/ 吗:         1
+
+--- e) 本仓库配置认的上游是哪条 ---
+  branch.main.merge = refs/heads/wuyoubao-archive
+
+=== 第 2 轮 · 交付物重新验收 ===
+--- 1) 历史完整 ---
+  fe1ca96..HEAD 提交数 = 21
+  855e1e7 是祖先 exit=0
+  cee70ee 是祖先 exit=0
+--- 2) 小程序修复 blob 比对 ---
+  employees.js HEAD=1d1aa3c8abd9f946d63b4ab68b99c8777c3e7c7a 855e1e7=1d1aa3c8abd9f946d63b4ab68b99c8777c3e7c7a
+  app.js       HEAD=edb238274114bc76a4121ea5609b3874c7122db4 855e1e7=edb238274114bc76a4121ea5609b3874c7122db4
+--- 3) 官网九项 + 分享图与线上比对 ---
+  OK   web/public/www/index.html
+  OK   web/public/www/workforce/index.html
+  OK   web/public/www/insurance/index.html
+  OK   web/public/www/solutions/index.html
+  OK   web/public/www/about/index.html
+  OK   web/public/www/404.html
+  OK   web/public/www/robots.txt
+  OK   web/public/www/sitemap.xml
+  OK   web/public/www/og-cover.png
+  仓库 og-cover.png: f746fd0366cbfe90e33f96b0bc60adb284db0c91d5604bf94b4ae4bb9b162c85  -
+  线上 og-cover.png: f746fd0366cbfe90e33f96b0bc60adb284db0c91d5604bf94b4ae4bb9b162c85  -
+--- 4) 无后端夹带 ---
+  git diff --name-only fe1ca96..HEAD -- backend web/src = 0 行
+--- 5) 小程序红线测试重跑 ---
+  node --check app.js exit=0
+  node --check employees.js exit=0
+小程序里再没有拿打码号直接 includes 的地方: OK
+
+All miniprogram masked id-number search tests: PASS
+--- 6) 远端状态 ---
+  ls-remote wuyoubao-archive = 46f084a1e49ddb4ba9ca20bf4fedced00295f26d
+  ls-remote main             = ebe6250cb4fd1c77386e2e1e9d4f7ca23f3c8c8d  (未碰)
+--- 7) 台账 ---
+  行数=172  合法JSON=172
+--- 8) worktree ---
+  (空=干净)
+=== 第 2 轮验收结束 03:22:21 ===
