@@ -79,8 +79,18 @@ h1{margin:10px 0 0;font-size:30px;line-height:1.3;font-weight:800;letter-spacing
 .hero-sub{margin:14px 0 0;font-size:17px;color:rgb(255 255 255 / 82%);max-width:30em}
 .hero-sub b{color:#fff;font-weight:700}
 .apps{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;padding:0;list-style:none}
-.apps li{font-size:13px;padding:7px 12px;border:1px solid rgb(255 255 255 / 22%);border-radius:999px;color:rgb(255 255 255 / 88%)}
-.apps li span{color:var(--amber);font-weight:700}
+.apps li{position:relative;font-size:13px;color:rgb(255 255 255 / 88%)}
+.apps .pill{display:inline-block;padding:7px 12px;border:1px solid rgb(255 255 255 / 22%);border-radius:999px;color:inherit;text-decoration:none;cursor:pointer;transition:border-color .15s,background .15s}
+.apps .pill:hover,.apps .pill:focus-visible{border-color:var(--amber);background:rgb(255 255 255 / 6%)}
+.apps .pill span{color:var(--amber);font-weight:700}
+/* 小程序码展开：用 details 元素的原生行为，整页仍然不需要 JS */
+.apps details>summary{list-style:none}
+.apps details>summary::-webkit-details-marker{display:none}
+.apps details[open] .pill{border-color:var(--amber);background:rgb(255 255 255 / 6%)}
+.app-qr{position:absolute;z-index:5;top:calc(100% + 8px);left:0;width:168px;padding:12px;background:#fff;border-radius:12px;box-shadow:0 18px 44px rgb(0 0 0 / 35%);text-align:center}
+.app-qr img{display:block;width:144px;height:144px;margin:0 auto;border-radius:6px}
+.app-qr figcaption{margin-top:8px;font-size:11px;line-height:1.5;color:#5a6676}
+@media (max-width:560px){.apps li{width:100%}.apps .pill{display:block}.app-qr{width:100%}}
 .hero-price{margin-top:22px;font-size:13.5px;color:rgb(255 255 255 / 62%)}
 
 /* ---------- sections ---------- */
@@ -285,9 +295,25 @@ footer{border-top:1px solid var(--line);padding:40px 0 44px;color:var(--steel);f
     <h1>给劳务公司用的<br>用工管理系统</h1>
     <p class="hero-sub">按制造业劳务的规矩做的。<b>班次、工时、住宿、借支、工资</b> —— 劳务公司的账，一套系统里算清楚。</p>
     <ul class="apps">
-      <li><span>响帮帮零工</span> 工人用的小程序</li>
-      <li><span>响企联</span> 企业用的小程序</li>
-      <li><span>响帮帮管理平台</span> 电脑上的后台</li>
+      <li>
+        <details name="apps">
+          <summary class="pill"><span>响帮帮零工</span> 工人用的小程序</summary>
+          <figure class="app-qr">
+            <img src="/img/mp-xbb-linggong.png" alt="响帮帮零工 小程序码" width="144" height="144" loading="lazy">
+            <figcaption>微信扫码打开<br>工人端：找活、打卡、看账单</figcaption>
+          </figure>
+        </details>
+      </li>
+      <li>
+        <details name="apps">
+          <summary class="pill"><span>响企联</span> 企业用的小程序</summary>
+          <figure class="app-qr">
+            <img src="/img/mp-xiangqilian.png" alt="响企联 小程序码" width="144" height="144" loading="lazy">
+            <figcaption>微信扫码打开<br>企业 / 劳务 / 现场主管三种身份</figcaption>
+          </figure>
+        </details>
+      </li>
+      <li><a class="pill" href="https://lgweb.xbbzp.com/institution/login" target="_blank" rel="noopener"><span>响帮帮管理平台</span> 电脑上的后台 →</a></li>
     </ul>
     <p class="hero-price">按用量定价，欢迎详谈。</p>
   </div>
