@@ -135,3 +135,5 @@
 {"e":"run_start","run":"r-20261203-p3-id-search","intent":"让网页端「按身份证号搜索」在号码打码后也能搜到人"}
 {"e":"step","run":"r-20261203-p3-id-search","n":1,"title":"修好按身份证号搜不到人","status":"done","evidence":".orchestrate/verify/step-19-p3-id-search.log：现象级红→绿三次；报上来一处、实际修了三处搜索入口；web 构建 exit 0；66 个测试全绿；未部署"}
 {"e":"run_end","run":"r-20261203-p3-id-search","status":"done","summary":"按身份证号搜索在打码后能搜到了，三个入口（参保员工列表、用工关系列表、保司核保视图）一起修，并加了前端消费者清单防再漏；代码已提交未部署，小程序同款缺口待老板点头"}
+{"e":"run_start","run":"r-20261214-www-phone","intent":"官网联系电话加一个 18538500300 并排在第一个","size":"fix"}
+{"e":"step","run":"r-20261214-www-phone","n":1,"title":"官网五页加上新联系电话","status":"done","evidence":".orchestrate/verify/www-contact-phone.log：7 个页面逐项检查全过（新号在前、旧号仍可拨、JSON-LD 合法、无残留旧排版）"}
