@@ -1,0 +1,34 @@
+=== 第 3 轮核查（2026-12-15 03:35:59）===
+--- a) 补上本分支的上游（本轮唯一改动，改的是 .git/config 不是代码）---
+  @{upstream}        = origin/wuyoubao-archive
+  待合 HEAD..upstream = 0
+  待推 upstream..HEAD = 0
+  仓库各分支上游（本分支现已与其余分支一致）:
+    branch.main.merge refs/heads/wuyoubao-archive
+    branch.task/www-contact-phone.merge refs/heads/wuyoubao-archive
+    branch.thread/t-ta0j.merge refs/heads/wuyoubao-archive
+    branch.thread/t-5h1c-merge.merge refs/heads/wuyoubao-archive
+
+--- b) origin/main 仍是不相干的另一条历史（与第 2 轮一致，重新 fetch 后复核）---
+  origin/main = ebe6250cb4fd1c77386e2e1e9d4f7ca23f3c8c8d
+  merge-base HEAD origin/main: 无共同祖先（退出非 0）
+  origin/main 根提交: e63978d feat: bootstrap modular monolith skeleton with Spring Modulith boundary verification
+  本历史   根提交: 4dc012c Prepare Xiangbang Baojing Cloud v3.1 for deployment
+  origin/main 顶层有 miniprogram/ 吗: 0
+  origin/main 顶层有 backend/ 吗:     0
+
+--- c) 交付物复核 ---
+  fe1ca96..HEAD 提交数 = 22
+  855e1e7 是祖先 exit=0
+  cee70ee 是祖先 exit=0
+  employees.js blob: HEAD=1d1aa3c8abd9f946d63b4ab68b99c8777c3e7c7a 855e1e7=1d1aa3c8abd9f946d63b4ab68b99c8777c3e7c7a
+  app.js blob:       HEAD=edb238274114bc76a4121ea5609b3874c7122db4 855e1e7=edb238274114bc76a4121ea5609b3874c7122db4
+  官网 www/ 文件数（期望 10）= 10
+  仓库 og-cover: f746fd0366cbfe90e33f96b0bc60adb284db0c91d5604bf94b4ae4bb9b162c85  -
+  线上 og-cover: f746fd0366cbfe90e33f96b0bc60adb284db0c91d5604bf94b4ae4bb9b162c85  -
+  backend/web/src diff vs fe1ca96 = 0 行
+
+All miniprogram masked id-number search tests: PASS
+  远端 archive = 73088e9837a1fed79da700191372248c260288d3
+  远端 main    = ebe6250cb4fd1c77386e2e1e9d4f7ca23f3c8c8d  (全程未碰)
+=== 第 3 轮结束 ===
