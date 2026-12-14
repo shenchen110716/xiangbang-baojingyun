@@ -147,5 +147,21 @@
 {"e":"step","run":"r-20261203-mp-id-search","n":5,"title":"修复已合回主线","status":"done","evidence":"老板 2026-12-15 拍板「合」。main fe1ca96 是 thread/t-wesg 的祖先，git merge --ff-only 快进到 b071b65，无冲突、无合并提交；合后重跑 tests/miniprogram_masked_id_search_test.py 全部 9 组断言 PASS（exit 0）；未推送 origin/main（那是另一个产品的历史），未上传/送审/发布小程序；miniprogram/project.config.json 仍保持未提交的本地改动，未被触碰"}
 {"e":"run_end","run":"r-20261203-mp-id-search","status":"done","summary":"小程序「按身份证号搜不到人」的修复已合入本地主线 main（快进合并，无冲突），合后回归全绿。发版仍由老板本人在微信公众平台操作。"}
 {"e":"run_start","run":"r-20261215-mp-release","intent":"小程序重新发版——把修复后的代码传到微信后台","size":"fix"}
+{"e":"run_start","run":"r-20261214-www-phone","intent":"官网联系电话加一个 18538500300 并排在第一个","size":"fix"}
+{"e":"step","run":"r-20261214-www-phone","n":1,"title":"官网五页加上新联系电话","status":"done","evidence":".orchestrate/verify/www-contact-phone.log：7 个页面逐项检查全过（新号在前、旧号仍可拨、JSON-LD 合法、无残留旧排版）"}
+{"e":"step","run":"r-20261214-www-phone","n":2,"title":"官网电话改动已上线并核对","status":"done","evidence":".orchestrate/verify/www-contact-phone-live.log：五个页面 + 404 + 旧门户全部 200，新号在前，第一个 tel 链接是 18538500300；已推到 origin/wuyoubao-archive 052fa4b"}
+{"e":"run_end","run":"r-20261214-www-phone","status":"done","note":"官网联系电话 185 3850 0300 已上线并排在第一个"}
+{"e":"run_start","run":"r-20261214-www-entries","intent":"用工管理系统页三个应用图标做成可点的入口","size":"fix"}
+{"e":"step","run":"r-20261214-www-entries","n":1,"title":"三个应用图标做成可点入口","status":"blocked","evidence":"管理平台已链到 lgweb.xbbzp.com/institution/login（实测 200）；两个小程序改成点开展示小程序码的弹出框，等老板提供两张小程序码图片后才能上线"}
+{"e":"step","run":"r-20261214-www-entries","n":2,"title":"入口改动已入库待图","status":"done","evidence":"403be93 feat(www): 用工管理系统页的三个应用图标做成可点的入口；预览 https://pasty.youlidao.ai/p/RK7R53；未部署，等两张小程序码图片"}
+{"e":"step","run":"r-20261214-www-entries","n":3,"title":"响企联小程序码已接上并上线","status":"done","evidence":"码取自 lgweb 生产免登录接口 /api/institution/pc/applyQrcode，内联进页面；73159f0；.orchestrate/verify/www-entry-links-check.log + www-entry-links-live.log 全绿"}
+{"e":"step","run":"r-20261214-www-entries","n":4,"title":"工人端小程序码仍缺","status":"blocked","evidence":"站上/仓库历史/可访问的机器上都没有；生产 lgweb 机器 139.159.210.172 无权限，本机 xlg 是 trial 环境不能用来生成；需老板从微信公众平台下载"}
+{"e":"run_end","run":"r-20261214-www-entries","status":"done","note":"三个图标：管理平台可点、响企联扫码可打开，工人端等老板给码"}
+{"e":"run_start","run":"r-20261214-www-consult","intent":"官网右下角加在线咨询，客服用微信接待","size":"fix"}
+{"e":"step","run":"r-20261214-www-consult","n":1,"title":"全站加上在线咨询入口并上线","status":"done","evidence":"159e5a0；六个页面(含404)均有入口，微信 13949010499 + 两个电话；.orchestrate/verify/www-consult-check.log 全绿、www-consult-live.log 线上 200/404 全部带入口"}
+{"e":"run_end","run":"r-20261214-www-consult","status":"done","note":"在线咨询已上线，点开给微信号和电话"}
+{"e":"run_start","run":"r-20261214-www-lgqr","intent":"补上工人端小程序码，三个图标全部可点","size":"fix"}
+{"e":"step","run":"r-20261214-www-lgqr","n":1,"title":"工人端小程序码已补上并上线","status":"done","evidence":"老板从公众平台导出的正式码，内联 16 色 PNG；8d6b93b；.orchestrate/verify/www-entry-links-check.log 全绿、www-entry-links-live.log 线上两张码都在"}
+{"e":"run_end","run":"r-20261214-www-lgqr","status":"done","note":"三个图标都能点：两个扫码进小程序，一个打开后台"}
 {"e":"step","run":"r-20261215-mp-release","n":1,"title":"小程序新版已传到微信后台","status":"done","evidence":"miniprogram-ci 2.1.31（仓库外临时目录）上传开发版 1.0.2，微信返回 {\"subPackageInfo\":[{\"name\":\"__FULL__\",\"size\":182259}],\"pluginInfo\":[]}；源码用 git archive main miniprogram 导出到仓库外临时目录，确保用提交过的 project.config.json(libVersion 3.4.4)、工作区那份未提交的 3.17.0 未被掺入也未被改动；node --dns-result-order=ipv4first（微信白名单只有 IPv4）；密钥取自仓库外 ~/.wx-upload/private.wx260be14355516a2f.key，未复制、未进仓库、未入日志"}
 {"e":"run_end","run":"r-20261215-mp-release","status":"done","summary":"开发版 1.0.2 已在微信公众平台可见（备注：修复企业账号按身份证号搜索搜不到人）。选体验版 / 提交审核 / 发布上线只能账号所有人在微信公众平台手工点，Agent 做不了——交付止于此。"}
