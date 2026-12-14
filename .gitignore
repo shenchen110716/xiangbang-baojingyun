@@ -10,3 +10,4 @@ miniprogram/project.private.config.json
 .neon
 miniprogram-preview.png
 miniprogram-preview-info.json
+.orchestrate/

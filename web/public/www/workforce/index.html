@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>响帮帮 —— 给劳务公司用的用工管理系统</title>
+<style>
+:root{
+  --navy:#1c2e52; --navy-2:#263a63; --navy-3:#14233f;
+  --amber:#e2960a; --amber-ink:#7a4c02; --amber-soft:#fdf2dc;
+  --paper:#eef0ec; --paper-2:#e4e7e0;
+  --ink:#0f1621; --steel:#5c6b7d;
+  --line:rgb(15 22 33 / 12%); --surface:#fff; --radius:10px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:16px; line-height:1.72; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}
+
+/* ---------- hero ---------- */
+.hero{position:relative;overflow:hidden;background:linear-gradient(165deg,var(--navy) 0%,var(--navy-2) 100%);color:#fff;padding:52px 0 44px}
+.hero::before{content:"";position:absolute;inset:0;background-image:repeating-linear-gradient(-35deg,rgb(226 150 10 / 14%) 0 14px,transparent 14px 34px);opacity:.35;-webkit-mask-image:linear-gradient(180deg,#000,transparent 78%);mask-image:linear-gradient(180deg,#000,transparent 78%)}
+.hero>*{position:relative}
+.mark{display:flex;align-items:center;justify-content:center;width:52px;height:52px;background:var(--amber);color:var(--navy);font-size:26px;font-weight:800;border-radius:12px;box-shadow:0 16px 40px rgb(0 0 0 / 25%)}
+.eyebrow{margin-top:18px;font-size:11.5px;font-weight:700;letter-spacing:.16em;color:var(--amber);text-transform:uppercase}
+h1{margin:10px 0 0;font-size:30px;line-height:1.3;font-weight:800;letter-spacing:-.01em}
+.hero-sub{margin:14px 0 0;font-size:17px;color:rgb(255 255 255 / 82%);max-width:30em}
+.hero-sub b{color:#fff;font-weight:700}
+.apps{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;padding:0;list-style:none}
+.apps li{font-size:13px;padding:7px 12px;border:1px solid rgb(255 255 255 / 22%);border-radius:999px;color:rgb(255 255 255 / 88%)}
+.apps li span{color:var(--amber);font-weight:700}
+.hero-price{margin-top:22px;font-size:13.5px;color:rgb(255 255 255 / 62%)}
+
+/* ---------- sections ---------- */
+section{padding:44px 0}
+section+section{border-top:1px solid var(--line)}
+.sec-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.16em;color:var(--amber-ink);text-transform:uppercase}
+h2{margin:8px 0 0;font-size:23px;line-height:1.35;font-weight:800;letter-spacing:-.01em}
+.lede{margin:12px 0 0;color:var(--steel);max-width:34em}
+h3{margin:0 0 6px;font-size:16.5px;font-weight:700}
+
+.who{display:grid;gap:12px;margin-top:24px}
+.who div{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:var(--radius);padding:16px 18px}
+.who p{margin:0;color:var(--steel);font-size:15px}
+
+/* before / after */
+.vs{display:grid;gap:0;margin-top:26px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.vs-col{padding:20px 18px}
+.vs-after{border-top:2px solid var(--amber);background:#fcfdfc}
+.vs-tag{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.vs-before .vs-tag{color:var(--steel)}
+.vs-after .vs-tag{color:var(--amber-ink)}
+.vs ul{margin:14px 0 0;padding:0;list-style:none}
+.vs li{position:relative;padding-left:20px;margin-bottom:11px;font-size:15px;line-height:1.65}
+.vs li:last-child{margin-bottom:0}
+.vs-before li{color:var(--steel)}
+.vs-before li::before{content:"";position:absolute;left:2px;top:.72em;width:9px;height:1.5px;background:var(--steel);opacity:.55}
+.vs-after li::before{content:"";position:absolute;left:1px;top:.5em;width:7px;height:7px;border-radius:2px;background:var(--amber)}
+
+/* cards */
+.cards{display:grid;gap:14px;margin-top:26px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.card-n{font-size:11.5px;font-weight:700;letter-spacing:.1em;color:var(--amber-ink)}
+.card p{margin:0;color:var(--steel);font-size:15px}
+.card p+p{margin-top:8px}
+
+/* flow */
+.flow{display:flex;flex-direction:column;margin-top:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.step{flex:1;padding:14px 18px;border-top:1px solid var(--line);display:flex;align-items:baseline;gap:10px}
+.step:first-child{border-top:none}
+.step-i{flex:none;width:20px;height:20px;border-radius:5px;background:var(--navy);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;transform:translateY(2px)}
+.step-t{font-size:15px;font-weight:600}
+.step-d{font-size:13.5px;color:var(--steel)}
+.step.hot{background:var(--amber-soft)}
+.step.hot .step-i{background:var(--amber);color:var(--amber-ink)}
+
+/* quote */
+blockquote{margin:24px 0 0;padding:16px 18px;background:var(--navy);color:#fff;border-radius:var(--radius);font-size:15.5px;line-height:1.7}
+blockquote b{color:var(--amber)}
+blockquote cite{display:block;margin-top:8px;font-size:12px;font-style:normal;color:rgb(255 255 255 / 55%)}
+
+/* misc list */
+.more{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:9px}
+.more li{position:relative;padding-left:18px;font-size:14.5px;color:var(--steel)}
+.more li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:1.5px;background:var(--amber)}
+.more li b{color:var(--ink);font-weight:600}
+
+/* boundary */
+.boundary{background:var(--amber-soft);border:1px solid rgb(226 150 10 / 35%);border-radius:var(--radius);padding:20px 18px;margin-top:24px}
+.boundary ul{margin:0;padding:0;list-style:none}
+.boundary li{position:relative;padding-left:22px;margin-bottom:12px;font-size:15px}
+.boundary li:last-child{margin-bottom:0}
+.boundary li::before{content:"×";position:absolute;left:2px;top:0;color:var(--amber-ink);font-weight:700}
+
+/* cta */
+.cta{background:linear-gradient(165deg,var(--navy) 0%,var(--navy-3) 100%);color:#fff;border-radius:var(--radius);padding:26px 20px;margin-top:24px}
+.cta h3{font-size:19px;margin-bottom:10px}
+.cta p{margin:0 0 14px;color:rgb(255 255 255 / 76%);font-size:15px}
+.slot{border:1px dashed rgb(255 255 255 / 35%);border-radius:8px;padding:14px 16px;font-size:14px;color:rgb(255 255 255 / 60%)}
+.slot b{display:block;color:var(--amber);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px;font-weight:700}
+
+footer{padding:28px 0 40px;color:var(--steel);font-size:13px;border-top:1px solid var(--line)}
+footer .fnote{margin-top:6px;font-size:12px;opacity:.8}
+
+@media (min-width:900px){
+  body{font-size:17px}
+  .hero{padding:84px 0 72px}
+  h1{font-size:44px}
+  .hero-sub{font-size:19px}
+  section{padding:68px 0}
+  h2{font-size:30px}
+  .who{grid-template-columns:repeat(3,1fr)}
+  .vs{grid-template-columns:1fr 1fr}
+  .vs-col{padding:26px 24px}
+  .vs-after{border-top:none;border-left:2px solid var(--amber)}
+  .cards{grid-template-columns:1fr 1fr}
+  .card{padding:22px}
+  .card:first-child{grid-column:1 / -1}
+  .flow{flex-direction:row}
+  .step{border-top:none;border-left:1px solid var(--line);flex-direction:column;align-items:flex-start;gap:6px}
+  .step:first-child{border-left:none}
+  blockquote{font-size:17px;padding:22px 24px}
+  .boundary{padding:26px 24px}
+  .boundary ul{columns:2;column-gap:28px}
+  .boundary li{break-inside:avoid}
+  .cta{padding:34px 30px}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="mark">响</div>
+    <div class="eyebrow mono">XIANGBANGBANG &middot; 响帮帮</div>
+    <h1>给劳务公司用的<br>用工管理系统</h1>
+    <p class="hero-sub">按制造业劳务的规矩做的。<b>班次、工时、住宿、借支、工资</b> —— 劳务公司的账，一套系统里算清楚。</p>
+    <ul class="apps">
+      <li><span>响帮帮零工</span> 工人用的小程序</li>
+      <li><span>响企联</span> 企业用的小程序</li>
+      <li><span>响帮帮管理平台</span> 电脑上的后台</li>
+    </ul>
+    <p class="hero-price">按用量定价，欢迎详谈。</p>
+  </div>
+</header>
+
+<main>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">WHO IT IS FOR</div>
+    <h2>这套系统给谁用</h2>
+    <p class="lede">一套系统，三种人在用。出钱发工资的那一方是劳务公司，所以这套系统主要是照着劳务公司的账本做的。</p>
+    <div class="who">
+      <div>
+        <h3>劳务公司 / 派遣公司</h3>
+        <p>给工人发工资的是你。排班、工时、住宿、借支、放款，都在你这一侧结清。</p>
+      </div>
+      <div>
+        <h3>用工工厂</h3>
+        <p>现场主管用手机看今天谁该到、谁打了卡，把当天的工时录进去。</p>
+      </div>
+      <div>
+        <h3>工人</h3>
+        <p>在「响帮帮零工」里找活、接单、打卡、确认自己的账单，工资进微信零钱。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">FOR LABOR COMPANIES</div>
+    <h2>劳务公司这一侧</h2>
+    <p class="lede">下面左边这一栏，如果有几条说中了你现在的干法，右边就是换过来之后的样子。</p>
+
+    <div class="vs">
+      <div class="vs-col vs-before">
+        <div class="vs-tag mono">现在可能是这么干的</div>
+        <ul>
+          <li>工时在群里要：现场发语音、发照片，月底一张张往表里抄</li>
+          <li>结算按月滚一次，中间谁多干一天、谁少干半天，靠记</li>
+          <li>宿舍住了谁、住到哪天，另记一本账，扣工资的时候再手工并进去</li>
+          <li>借支记在本子上，还了没有、还了多少，月底对</li>
+          <li>发工资一笔笔转，谁没收到，等他来问才知道</li>
+        </ul>
+      </div>
+      <div class="vs-col vs-after">
+        <div class="vs-tag mono">换过来之后</div>
+        <ul>
+          <li>工时由现场在手机上录，录完就在账上，不用再抄一遍</li>
+          <li>一天一张结算单，哪天干了多少、结没结，各是各的</li>
+          <li>住宿按床位算，住宿实收并进这个机构的账</li>
+          <li>借支两条腿记账，借出一条、回收一条，没还完一眼看见</li>
+          <li>工资从机构钱包直接打进工人微信零钱</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-n mono">01</div>
+        <h3>按天 / 按班次结算</h3>
+        <p>每天一张结算单，这一天干了多少、结没结、谁确认过，都挂在这一天上，不用等月底整单对账。</p>
+        <p>结算单一生成，钱就从机构钱包里扣走 —— 扣款发生在生成结算单那一刻，不是放款那一刻。</p>
+      </div>
+      <div class="card">
+        <div class="card-n mono">02</div>
+        <h3>工时录错了只能撤销，不能抹掉</h3>
+        <p>录错不是删掉，是置零留痕，原来那一行还在。工人对某一天的数字有异议，这一天退回重算，钱不动。</p>
+      </div>
+      <div class="card">
+        <div class="card-n mono">03</div>
+        <h3>宿舍住哪张床都算得清</h3>
+        <p>楼栋—房间—床位的床位图，上下铺分开，日租和月租两种算法。换床不断账，欠费、催缴、减免各有各的记法，住宿实收并进机构的账。</p>
+      </div>
+      <div class="card">
+        <div class="card-n mono">04</div>
+        <h3>借支是两条腿的账</h3>
+        <p>借出一条腿、回收一条腿，占用费单独一项。核销和结清是两种不同的结局，分开记 —— 不会把「这笔不要了」和「这笔还清了」混成一条。</p>
+      </div>
+      <div class="card">
+        <div class="card-n mono">05</div>
+        <h3>工资走到工人微信零钱</h3>
+        <p>机构充值 → 平台托管 → 代发工资，经微信商家转账到零钱。工人本人点确认之后，正常几秒到账。</p>
+      </div>
+    </div>
+
+    <ul class="more">
+      <li><b>打卡带定位。</b>围栏三态、打卡时间窗、五项考勤规则，都是现场定的，不是工人自己说了算。</li>
+      <li><b>扫码入班。</b>新人到现场，扫一下就进这个班的名单。</li>
+      <li><b>接单前先签用工协议</b>，不签就不占名额。</li>
+      <li><b>报销四段流转</b>，撤销付款要过三道闸。</li>
+      <li><b>后台是给你自己人用的管理台。</b>你的账号和平台方的账号是两套，两个登录入口。</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">ON THE FACTORY FLOOR</div>
+    <h2>工厂现场这一侧</h2>
+    <p class="lede">现场主管不需要再装一个软件 ——「响企联」一套 App 三种身份：企业老板、劳务公司、工厂现场主管，登录时选自己是哪一种。</p>
+
+    <blockquote>
+      <b>最关键的一条：提交 ≠ 发钱。</b>点「提交」只是把这一天的工时推进到下一步，一分钱都不动。
+      <cite>—— 摘自产品内置的现场操作指南</cite>
+    </blockquote>
+
+    <div class="flow">
+      <div class="step"><div class="step-i mono">1</div><div><div class="step-t">现场录工时</div><div class="step-d">当天谁干了几个小时</div></div></div>
+      <div class="step"><div class="step-i mono">2</div><div><div class="step-t">提交</div><div class="step-d">推进到下一步，不动钱</div></div></div>
+      <div class="step hot"><div class="step-i mono">3</div><div><div class="step-t">生成结算单</div><div class="step-d">这一步才从机构钱包扣钱</div></div></div>
+      <div class="step"><div class="step-i mono">4</div><div><div class="step-t">工人确认</div><div class="step-d">本人点了才算数</div></div></div>
+      <div class="step"><div class="step-i mono">5</div><div><div class="step-t">放款</div><div class="step-d">打进工人微信零钱</div></div></div>
+    </div>
+
+    <ul class="more">
+      <li><b>提交和结算是两个按钮、两次点击，故意不合并。</b>串成一个动作，一次手滑就变成了资金凭据。</li>
+      <li><b>现场主管按岗位逐个授权</b>，默认是关的 —— 没给他这个岗位，他就看不到这个岗位。</li>
+      <li><b>一次给一组人录同一天的工时</b>，不用一个个点进去。</li>
+      <li><b>能录的日期到昨天为止</b> —— 今天还没干完，不让先录。</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">FOR WORKERS</div>
+    <h2>工人这一侧</h2>
+    <p class="lede">从看见一个活，到钱进微信零钱，中间要点哪几下 —— 就这六步。</p>
+
+    <div class="flow">
+      <div class="step"><div class="step-i mono">1</div><div><div class="step-t">找活</div><div class="step-d">看岗位和工钱</div></div></div>
+      <div class="step"><div class="step-i mono">2</div><div><div class="step-t">接单</div><div class="step-d">签协议、占名额</div></div></div>
+      <div class="step"><div class="step-i mono">3</div><div><div class="step-t">到岗打卡</div><div class="step-d">到了现场才打得上</div></div></div>
+      <div class="step"><div class="step-i mono">4</div><div><div class="step-t">等录工时</div><div class="step-d">现场录，不用自己填</div></div></div>
+      <div class="step hot"><div class="step-i mono">5</div><div><div class="step-t">确认账单</div><div class="step-d">本人点确认</div></div></div>
+      <div class="step"><div class="step-i mono">6</div><div><div class="step-t">到账提现</div><div class="step-d">提现实时到账</div></div></div>
+    </div>
+
+    <ul class="more">
+      <li><b>工时不是工人自己填的</b> —— 他只负责打卡，每天几个小时由现场录入。</li>
+      <li><b>不点就不会放款。</b>账单要本人点确认，钱才动。</li>
+      <li><b>数字不对就先提异议，别先确认。</b>提了异议这一天退回重算，钱不会动。</li>
+      <li><b>「员工服务中心」一屏看全：</b>今天去哪、去打卡、打了几天、按天的收益各是多少。</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">WHAT IT DOES NOT DO</div>
+    <h2>这套系统不做什么</h2>
+    <p class="lede">写在前面，省得签了合同才发现。这一段不是谦虚，是边界。</p>
+    <div class="boundary">
+      <ul>
+        <li><b>不做白领那套 HR 系统。</b>组织架构、绩效考核、招聘漏斗、人才盘点，都不做 —— 这套系统只管制造业劳务现场的账。</li>
+        <li><b>不代办参保、不代缴社保、不代扣个税。</b>这些仍然走你原来的渠道。</li>
+        <li><b>协议不是法律意义上的电子签章。</b>它是接单前的确认环节，不替代纸质合同。</li>
+        <li><b>工资经微信商家转账到零钱发放，工人要先完成微信实名。</b>实名姓名和身份证对不上，这笔就会打不出去。</li>
+        <li><b>通知以 App 内为准。</b>不保证微信服务号的消息一定送到。</li>
+        <li><b>和你现有系统的数据对接，目前按项目单独谈</b>，没有现成的开放接口文档。</li>
+        <li><b>工人不能自己在平台上发单。</b>活都由劳务公司或企业发布。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-eyebrow mono">GET STARTED</div>
+    <h2>怎么开始</h2>
+    <p class="lede">先拿一个现场、一个班试起来：建一个岗位，让现场主管录三天工时，走通一次结算和放款，再决定要不要铺开。</p>
+    <div class="cta">
+      <h3>按用量定价，欢迎详谈</h3>
+      <p>规模、现场数、用工方式不一样，算法也不一样 —— 聊完再报价，比先挂一个价格牌准。</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    响帮帮 &middot; www.xbbzp.com
+    <div class="fnote">本页所述功能均为当前线上已开放的能力。未在本页出现的能力，请以沟通为准。</div>
+  </div>
+</footer>
+
+</body>
+</html>
