@@ -142,3 +142,9 @@
 {"e":"run_start","run":"r-20261214-www-entries","intent":"用工管理系统页三个应用图标做成可点的入口","size":"fix"}
 {"e":"step","run":"r-20261214-www-entries","n":1,"title":"三个应用图标做成可点入口","status":"blocked","evidence":"管理平台已链到 lgweb.xbbzp.com/institution/login（实测 200）；两个小程序改成点开展示小程序码的弹出框，等老板提供两张小程序码图片后才能上线"}
 {"e":"step","run":"r-20261214-www-entries","n":2,"title":"入口改动已入库待图","status":"done","evidence":"403be93 feat(www): 用工管理系统页的三个应用图标做成可点的入口；预览 https://pasty.youlidao.ai/p/RK7R53；未部署，等两张小程序码图片"}
+{"e":"step","run":"r-20261214-www-entries","n":3,"title":"响企联小程序码已接上并上线","status":"done","evidence":"码取自 lgweb 生产免登录接口 /api/institution/pc/applyQrcode，内联进页面；73159f0；.orchestrate/verify/www-entry-links-check.log + www-entry-links-live.log 全绿"}
+{"e":"step","run":"r-20261214-www-entries","n":4,"title":"工人端小程序码仍缺","status":"blocked","evidence":"站上/仓库历史/可访问的机器上都没有；生产 lgweb 机器 139.159.210.172 无权限，本机 xlg 是 trial 环境不能用来生成；需老板从微信公众平台下载"}
+{"e":"run_end","run":"r-20261214-www-entries","status":"done","note":"三个图标：管理平台可点、响企联扫码可打开，工人端等老板给码"}
+{"e":"run_start","run":"r-20261214-www-consult","intent":"官网右下角加在线咨询，客服用微信接待","size":"fix"}
+{"e":"step","run":"r-20261214-www-consult","n":1,"title":"全站加上在线咨询入口并上线","status":"done","evidence":"159e5a0；六个页面(含404)均有入口，微信 13949010499 + 两个电话；.orchestrate/verify/www-consult-check.log 全绿、www-consult-live.log 线上 200/404 全部带入口"}
+{"e":"run_end","run":"r-20261214-www-consult","status":"done","note":"在线咨询已上线，点开给微信号和电话"}
